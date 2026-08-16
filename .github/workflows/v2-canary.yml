@@ -1,0 +1,38 @@
+name: CI Scope v2 Canary
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-scope-v2-canary
+  cancel-in-progress: false
+
+jobs:
+  same-label-a:
+    name: Same-label canary A
+    uses: ForkHorizon/ci-gates/.github/workflows/code-linter.yml@b43a8ad1b011e17423326524f0bfa5fe8200a3d3
+    with:
+      runner-group: ci-scope-v2-canary
+      runner-labels: '["self-hosted", "macOS", "ARM64", "ci-scope-v2"]'
+      runner-label: self-hosted
+      routing-generation: v2
+      workflow-contract-version: v2
+      trust-fixture-mode: canary-only
+      gates-ref: b43a8ad1b011e17423326524f0bfa5fe8200a3d3
+      mode: all
+
+  same-label-b:
+    name: Same-label canary B
+    uses: ForkHorizon/ci-gates/.github/workflows/code-linter.yml@b43a8ad1b011e17423326524f0bfa5fe8200a3d3
+    with:
+      runner-group: ci-scope-v2-canary
+      runner-labels: '["self-hosted", "macOS", "ARM64", "ci-scope-v2"]'
+      runner-label: self-hosted
+      routing-generation: v2
+      workflow-contract-version: v2
+      trust-fixture-mode: canary-only
+      gates-ref: b43a8ad1b011e17423326524f0bfa5fe8200a3d3
+      mode: all
