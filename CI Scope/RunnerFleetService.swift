@@ -91,13 +91,13 @@ struct RunnerFleetService {
     private func initialRunnerSnapshot(launch: RunnerLaunchStatus) -> RunnerMonitorSnapshot {
         var snapshot = RunnerMonitorSnapshot(
             id: "v2-mac-agent",
-            title: "MacBook Runner",
-            scope: "ForkHorizon organization + V2 Pool"
+            title: "Mac Gate Agent",
+            scope: "VPS queue + local execution"
         )
         snapshot.launchctlState = launch.launchctlState
         snapshot.pid = launch.pid
         snapshot.uptime = launch.uptime
-        snapshot.labels = ["self-hosted", "macOS", "ARM64", "ci-scope", "ci-scope-v2"]
+        snapshot.labels = ["local-gates", "VPS queue"]
         snapshot.registeredTo = "V2 Control Plane (VPS)"
         return snapshot
     }

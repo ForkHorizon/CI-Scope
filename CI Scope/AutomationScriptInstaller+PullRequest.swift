@@ -116,7 +116,7 @@ extension AutomationScriptInstaller {
     {
         AutomationScriptInstallResult(
             title: "\(script.title) PR ready",
-            detail: "Open and merge the PR. The workflow uses this script's configured runner labels.",
+            detail: "Open and merge the PR. The VPS queues it for the local Mac gate agent.",
             pullRequestURL: pullRequestURL
         )
     }

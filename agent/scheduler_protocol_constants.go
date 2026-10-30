@@ -11,5 +11,8 @@ const (
 	SchedulerClaimNextPath       = SchedulerDispatchNextPath
 	SchedulerReconcilePath       = "/api/ci/v2/scheduler/reconcile"
 	SchedulerReservationPathRoot = "/api/ci/v2/scheduler/reservations/"
+	LocalGatesClaimPath          = "/api/ci/v2/local-gates/claim"
+	LocalGatesHeartbeatPath      = "/api/ci/v2/local-gates/heartbeat"
+	LocalGatesCompletePath       = "/api/ci/v2/local-gates/complete"
 	DefaultSchedulerPoolIdentity = "shadow-default"
 )

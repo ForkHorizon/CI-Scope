@@ -118,7 +118,7 @@ final class NotificationManager: ObservableObject {
             conclusionText = run.conclusion?.capitalized ?? "Completed"
         }
 
-        content.title = "\(statusIcon) Workflow \(conclusionText)"
+        content.title = "\(statusIcon) Gate Check \(conclusionText)"
         content.subtitle = projectSlug
         content.body = "\(run.workflowName): \(run.displayTitle)"
         content.sound = UNNotificationSound.default

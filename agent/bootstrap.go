@@ -26,6 +26,12 @@ type BootstrapConfig struct {
 	RunnerWorkspaceRoot string
 	RunnerScript        string
 	RunnerTempRoot      string
+	ExecutorMode        string
+	GatesRoot           string
+	GatesSHA            string
+	GitHubCLIPath       string
+	GateWorkspaceRoot   string
+	SandboxExecPath     string
 }
 
 func LoadBootstrapConfig(getenv func(string) string) (BootstrapConfig, error) {
@@ -39,7 +45,7 @@ func LoadBootstrapConfig(getenv func(string) string) (BootstrapConfig, error) {
 	if err := loadBootstrapCredentials(getenv, &config); err != nil {
 		return BootstrapConfig{}, err
 	}
-	if err := loadBootstrapRunnerConfig(getenv, &config); err != nil {
+	if err := loadBootstrapLocalGatesConfig(getenv, &config); err != nil {
 		return BootstrapConfig{}, err
 	}
 	if err := loadBootstrapOptionalConfig(getenv, &config); err != nil {

@@ -8,14 +8,13 @@ extension AutomationScriptSeedProvider {
             title: "Code Linter",
             summary:
                 "Checks file & function length, nesting depth, parameter counts, comment blocks, and type counts.",
-            detail:
-                "Installs a GitHub workflow that calls the shared Code Linter in ForkHorizon/ci-gates.",
-            runnerLabels: ["self-hosted", "macOS", "ARM64", "ci-scope"],
+            detail: "Registers Code Linter in the local CI Scope queue; the Mac runs the shared gate executor.",
+            runnerLabels: [],
             branchName: "ci-scope/install-{{script_id}}",
             commitMessage: "Add {{script_title}}",
             pullRequestTitle: "Add {{script_title}}",
-            pullRequestBody: fallbackPullRequestBody,
-            variables: fallbackVariables,
+            pullRequestBody: "Adds `.code-linter.json` and registers Code Linter in `.ci-scope.json` for local execution.",
+            variables: [],
             files: fallbackFiles,
             defaultSeedID: "code-linter"
         )
@@ -27,8 +26,8 @@ extension AutomationScriptSeedProvider {
             title: "Swift Quality Gate",
             summary: "Builds Swift projects and blocks formatting and dead-code regressions.",
             detail:
-                "Installs a Swift workflow calling the shared ci-gates quality gate, plus JSON and swift-format configs.",
-            runnerLabels: ["self-hosted", "macOS", "ARM64", "ci-scope"],
+                "Registers the Swift quality gate for local Mac execution, plus JSON and swift-format configs.",
+            runnerLabels: [],
             branchName: "ci-scope/install-{{script_id}}",
             commitMessage: "Add {{script_title}}",
             pullRequestTitle: "Add {{script_title}}",
@@ -45,8 +44,8 @@ extension AutomationScriptSeedProvider {
             title: "Swift Compile Gate",
             summary: "Compiles Swift projects and blocks configured critical warnings.",
             detail:
-                "Installs a Swift workflow that calls the shared compile gate in ForkHorizon/ci-gates.",
-            runnerLabels: ["self-hosted", "macOS", "ARM64", "ci-scope"],
+                "Registers the Swift compile gate for local Mac execution.",
+            runnerLabels: [],
             branchName: "ci-scope/install-{{script_id}}",
             commitMessage: "Add {{script_title}}",
             pullRequestTitle: "Add {{script_title}}",
@@ -57,32 +56,42 @@ extension AutomationScriptSeedProvider {
         )
     }
 
-    /// The caller workflow passes `config: .{{script_slug}}.json`, so the config
-    /// has to ship with it — without it the six tunable limits are written to a
-    /// file nobody reads and the gate silently runs on the linter's defaults.
     static var fallbackFiles: [AutomationScriptFile] {
         [
             AutomationScriptFile(
                 id: "config",
-                destinationPath: ".{{script_slug}}.json",
+                destinationPath: ".code-linter.json",
                 isExecutable: false,
                 contents: """
                     {
-                      "max_file_lines": {{max_file_lines}},
-                      "max_function_lines": {{max_function_lines}},
-                      "max_nesting_depth": {{max_nesting_depth}},
-                      "max_parameters": {{max_parameters}},
-                      "max_comment_lines": {{max_comment_lines}},
-                      "max_types_per_file": {{max_types_per_file}}
+                      "max_file_lines": 600,
+                      "max_function_lines": 80,
+                      "max_nesting_depth": 4,
+                      "max_parameters": 5,
+                      "max_comment_lines": 5,
+                      "max_doc_comment_lines": 50,
+                      "max_types_per_file": 5
                     }
 
                     """
             ),
             AutomationScriptFile(
-                id: "workflow",
-                destinationPath: ".github/workflows/{{script_slug}}.yml",
+                id: "manifest",
+                destinationPath: ".ci-scope.json",
                 isExecutable: false,
-                contents: fallbackWorkflow
+                contents: """
+                    {
+                      "version": 1,
+                      "checks": [{
+                        "id": "code-linter",
+                        "type": "code-linter",
+                        "config": ".code-linter.json",
+                        "params": {"mode": "auto"},
+                        "events": ["pull_request"]
+                      }]
+                    }
+
+                    """
             ),
         ]
     }
@@ -124,55 +133,30 @@ extension AutomationScriptSeedProvider {
 
                     """
             ),
-            AutomationScriptFile(
-                id: "workflow",
-                destinationPath: ".github/workflows/{{script_slug}}.yml",
-                isExecutable: false,
-                contents: fallbackCallerWorkflow(jobID: "swift-quality-gate", gate: "swift-quality.yml")
-            ),
+            localManifestFile(id: "swift-quality-gate", type: "swift-quality", config: ".{{script_slug}}.json", resources: ["xcode"]),
         ]
     }
 
     static var fallbackSwiftCompileGateFiles: [AutomationScriptFile] {
         [
-            AutomationScriptFile(
-                id: "workflow",
-                destinationPath: ".github/workflows/{{script_slug}}.yml",
-                isExecutable: false,
-                contents: fallbackCallerWorkflow(jobID: "swift-compile-gate", gate: "swift-compile.yml")
-            )
+            localManifestFile(id: "swift-compile-gate", type: "swift-compile", config: ".{{script_slug}}.json", resources: ["xcode"])
         ]
     }
 
-    static var fallbackWorkflow: String {
-        fallbackCallerWorkflow(jobID: "code-linter", gate: "code-linter.yml")
+    static func localManifestFile(
+        id: String, type: String, config: String? = nil, resources: [String] = []
+    ) -> AutomationScriptFile {
+        var check: [String: Any] = ["id": id, "type": type, "events": ["pull_request"]]
+        if let config { check["config"] = config }
+        if !resources.isEmpty { check["resources"] = resources }
+        let data = (try? JSONSerialization.data(
+            withJSONObject: ["version": 1, "checks": [check]], options: [.prettyPrinted, .sortedKeys])) ?? Data("{}".utf8)
+        return AutomationScriptFile(
+            id: "manifest", destinationPath: ".ci-scope.json", isExecutable: false,
+            contents: String(decoding: data, as: UTF8.self) + "\n")
     }
 
-    static func fallbackCallerWorkflow(jobID: String, gate: String, withConfig: Bool = true) -> String {
-        let runnerInputs =
-            jobID == "slop-review"
-            ? "      runner-group: Default\n      runner-labels: '[\"self-hosted\", \"macOS\", \"ARM64\", \"ci-scope-ai\"]'\n      runner-label: ci-scope-ai\n      model: qwen3-coder:30b-a3b-q4_K_M"
-            : "      runner-group: Default\n      runner-labels: '{{runner_labels_json}}'"
-        return """
-            name: {{script_title}}
-
-            on:
-              pull_request:
-              workflow_dispatch:
-
-            permissions:
-              contents: read
-
-            jobs:
-              \(jobID):
-                uses: ForkHorizon/ci-gates/.github/workflows/\(gate)@main
-                with:
-            \(withConfig ? "      config: .{{script_slug}}.json\n" : "")\(jobID == "code-linter" ? "      gates-ref: main\n" : "")\(runnerInputs)
-
-            """
-    }
-
-    /// Shared shape for gates that are just one caller workflow file plus the generic PR body.
+    /// Shared shape for gates supported by the local executor.
     static func fallbackSimpleGateSeed(
         _ blurb: GateBlurb,
         gate: String,
@@ -184,24 +168,26 @@ extension AutomationScriptSeedProvider {
             title: blurb.title,
             summary: blurb.summary,
             detail: blurb.detail,
-            runnerLabels: id == "slop-review"
-                ? ["self-hosted", "macOS", "ARM64", "ci-scope-ai"]
-                : ["self-hosted", "macOS", "ARM64", "ci-scope"],
+            runnerLabels: [],
             branchName: "ci-scope/install-{{script_id}}",
             commitMessage: "Add {{script_title}}",
             pullRequestTitle: "Add {{script_title}}",
             pullRequestBody: fallbackPullRequestBody,
             variables: [],
-            files: [
-                AutomationScriptFile(
-                    id: "workflow",
-                    destinationPath: ".github/workflows/{{script_slug}}.yml",
-                    isExecutable: false,
-                    contents: fallbackCallerWorkflow(jobID: id, gate: gate, withConfig: withConfig)
-                )
-            ],
+            files: [localManifestFile(id: id, type: localType(for: gate), config: withConfig ? ".{{script_slug}}.json" : nil)],
             defaultSeedID: id
         )
+    }
+
+    private static func localType(for gate: String) -> String {
+        switch gate {
+        case "python-quality.yml": "python-quality"
+        case "go-quality.yml": "go-quality"
+        case "slop-review.yml": "slop-review"
+        case "swift-quality.yml": "swift-quality"
+        case "swift-compile.yml": "swift-compile"
+        default: "unsupported"
+        }
     }
 
     static func fallbackWebQualityGateSeed() -> AutomationScript {
@@ -211,7 +197,7 @@ extension AutomationScriptSeedProvider {
                 title: "Web Quality Gate",
                 summary: "Typechecks TS/JS and blocks dead code, unused dependencies, and copy-paste.",
                 detail:
-                    "Installs a workflow calling the shared ci-gates web gate: tsc, ESLint, knip, jscpd."
+                    "Registers the web gate in .ci-scope.json. No supported local web adapter is available yet."
             ),
             gate: "web-quality.yml"
         )
@@ -225,7 +211,7 @@ extension AutomationScriptSeedProvider {
                 summary:
                     "Compiles Unity C# with analyzers and blocks warnings and copy-paste in first-party code.",
                 detail:
-                    "Installs a workflow calling the shared ci-gates Unity gate: dotnet build with analyzers, jscpd."
+                    "Registers the Unity gate in .ci-scope.json. No supported local Unity adapter is available yet."
             ),
             gate: "unity-quality.yml",
             withConfig: true
@@ -239,7 +225,7 @@ extension AutomationScriptSeedProvider {
                 title: "Python Quality Gate",
                 summary: "Runs ruff lint and format checks with a strict anti-slop fallback config.",
                 detail:
-                    "Installs a workflow calling the shared ci-gates Python gate: ruff check and format."
+                    "Registers the local Python quality gate in .ci-scope.json."
             ),
             gate: "python-quality.yml"
         )
@@ -252,7 +238,7 @@ extension AutomationScriptSeedProvider {
                 title: "Go Quality Gate",
                 summary: "Runs go vet, gofmt, and golangci-lint.",
                 detail:
-                    "Installs a workflow calling the shared ci-gates Go gate: vet, format, lint (no go test)."
+                    "Registers the local Go quality gate in .ci-scope.json."
             ),
             gate: "go-quality.yml"
         )
@@ -265,7 +251,7 @@ extension AutomationScriptSeedProvider {
                 title: "Slop Review",
                 summary: "Advisory DeepSeek LLM review of PR diffs for AI-slop; never blocks the merge.",
                 detail:
-                    "Installs a workflow calling the shared advisory ci-gates slop reviewer using DeepSeek."
+                    "Registers the advisory local slop review in .ci-scope.json."
             ),
             gate: "slop-review.yml"
         )
@@ -281,7 +267,7 @@ extension AutomationScriptSeedProvider {
         """
         Adds {{script_title}} managed by CI Scope.
 
-        This PR adds a Swift workflow with build, format, and dead-code gates.
+        This PR registers local Swift build, format, and dead-code gates.
         """
     }
 
@@ -289,7 +275,7 @@ extension AutomationScriptSeedProvider {
         """
         Adds {{script_title}} managed by CI Scope.
 
-        This PR adds a Swift workflow that compiles the project and blocks configured critical warnings.
+        This PR registers the local Swift compile gate and configured warning policy.
         """
     }
 }

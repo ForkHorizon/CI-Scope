@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -31,20 +32,109 @@ func run() error {
 
 	rootContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	executor, err := initLocalGateExecutor(config)
+	if err != nil {
+		return err
+	}
 
 	plane, lifecycle, info, err := initControlPlane(rootContext, config)
 	if err != nil {
 		return err
 	}
+	return runLocalGatesAgent(rootContext, config, plane, lifecycle, info, executor, ownerLease.Token())
+}
 
-	runtime, scheduler, cleanup, err := initRuntime(rootContext, config, plane, info, ownerLease)
+func initLocalGateExecutor(config agent.BootstrapConfig) (*agent.LocalGateExecutor, error) {
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		return nil, fmt.Errorf("local gates require Git: %w", err)
+	}
+	source := agent.GitHubCLISourceProvider{CLIPath: config.GitHubCLIPath, GitPath: gitPath}
+	return agent.NewLocalGateExecutor(agent.LocalGateExecutorConfig{
+		GatesRoot: config.GatesRoot, GatesSHA: config.GatesSHA, GitHubCLIPath: config.GitHubCLIPath,
+		GateWorkspaceRoot: config.GateWorkspaceRoot, SandboxExecPath: config.SandboxExecPath,
+	}, source)
+}
+
+func runLocalGatesAgent(ctx context.Context, config agent.BootstrapConfig, plane *agent.HTTPControlPlane, lifecycle *agent.SessionLifecycle, info agent.SessionInfo, executor *agent.LocalGateExecutor, owner agent.FencingToken) error {
+	runtime, err := agent.NewUnixSocketRuntime(agent.UnixSocketConfig{
+		Path: config.SocketPath, LocalEpoch: owner.LocalEpoch, ServerSessionEpoch: info.Fencing.SessionEpoch,
+		Identity: info.Identity, FencingToken: info.Fencing.FenceToken, InitialState: agent.StateReady,
+		ProcessAlive: true, SchedulerHealthy: true, ServerConnected: true, ReadOnlyStatus: true,
+	})
 	if err != nil {
 		_, _ = lifecycle.Close(context.Background())
 		return err
 	}
-	defer cleanup()
+	runtime.SetServerRevision(info.Revision)
+	if err := runtime.Start(ctx); err != nil {
+		_, _ = lifecycle.Close(context.Background())
+		return err
+	}
+	if err := agent.WriteSessionDescriptor(config.StateRoot, agent.SessionDescriptor{
+		MachineID: config.MachineID, BootID: config.BootID, AgentInstanceID: config.AgentInstanceID,
+		SessionID: info.Identity.SessionID, SessionEpoch: info.Fencing.SessionEpoch,
+		LocalOwnerEpoch: owner.LocalEpoch, FencingToken: info.Fencing.FenceToken, SocketPath: config.SocketPath,
+	}); err != nil {
+		_ = runtime.Close()
+		_, _ = lifecycle.Close(context.Background())
+		return err
+	}
+	defer func() {
+		_ = agent.RemoveSessionDescriptor(config.StateRoot)
+		_ = runtime.Close()
+	}()
+	store, err := agent.OpenSQLiteStore(filepath.Join(config.StateRoot, "agent.sqlite"))
+	if err != nil {
+		_, _ = lifecycle.Close(context.Background())
+		return err
+	}
+	defer store.Close()
+	worker, err := agent.NewLocalGateWorker(agent.NewControlPlaneEnvelopeTransport(plane), info.Identity, info.Fencing, info.Revision, store, executor, config.HeartbeatInterval, config.HTTPTimeout)
+	if err != nil {
+		_, _ = lifecycle.Close(context.Background())
+		return err
+	}
+	workerContext, stopWorker := context.WithCancel(ctx)
+	defer stopWorker()
+	workerDone := make(chan error, 1)
+	go func() { workerDone <- worker.Run(workerContext) }()
+	return heartbeatLocalGateSession(ctx, config, lifecycle, runtime, workerDone, stopWorker)
+}
 
-	return runLoop(rootContext, config, runtime, lifecycle, scheduler)
+func heartbeatLocalGateSession(ctx context.Context, config agent.BootstrapConfig, lifecycle *agent.SessionLifecycle, runtime *agent.UnixSocketRuntime, workerDone <-chan error, stopWorker context.CancelFunc) error {
+	ticker := time.NewTicker(config.HeartbeatInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			stopWorker()
+			<-workerDone
+			closeContext, cancel := context.WithTimeout(context.Background(), config.HTTPTimeout)
+			defer cancel()
+			_, closeErr := lifecycle.Close(closeContext)
+			return closeErr
+		case workerErr := <-workerDone:
+			closeContext, cancel := context.WithTimeout(context.Background(), config.HTTPTimeout)
+			defer cancel()
+			_, closeErr := lifecycle.Close(closeContext)
+			if workerErr != nil {
+				return workerErr
+			}
+			return closeErr
+		case <-ticker.C:
+			heartbeatContext, cancel := context.WithTimeout(ctx, config.HTTPTimeout)
+			heartbeat, err := lifecycle.Heartbeat(heartbeatContext)
+			cancel()
+			runtime.SetServerConnected(err == nil)
+			if err == nil {
+				runtime.SetServerRevision(heartbeat.Revision)
+			}
+			if err != nil {
+				log.Printf("session heartbeat failed: %v", err)
+			}
+		}
+	}
 }
 
 func initBootstrap() (agent.BootstrapConfig, *agent.OwnerLease, error) {

@@ -62,9 +62,9 @@ extension AutomationScriptInstaller {
             )
             try renderer.validate()
             let files = try renderer.renderedFiles()
-            try write(files, to: repoURL)
-            try await stage(files, cwd: repoURL)
-            touched += files
+            let changedFiles = try write(files, to: repoURL)
+            try await stage(changedFiles, cwd: repoURL)
+            touched += changedFiles
         }
         return touched
     }
@@ -111,7 +111,7 @@ extension AutomationScriptInstaller {
 
             \(rows)
 
-            Each gate calls a reusable workflow in ForkHorizon/ci-gates, so gate logic updates roll out centrally.
+            The VPS queues pull requests and the Mac runs these gates from the pinned ForkHorizon/ci-gates checkout.
             """
     }
 

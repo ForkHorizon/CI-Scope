@@ -7,6 +7,9 @@ func (r *UnixSocketRuntime) dispatch(request SocketRequestEnvelope) SocketRespon
 	if err := json.Unmarshal(request.Payload, &command); err != nil || command.Command == "" {
 		return r.errorResponse(request.RequestID, request.PayloadHash, "rejected", "invalid_command")
 	}
+	if r.config.ReadOnlyStatus && command.Command != "status" {
+		return r.errorResponse(request.RequestID, request.PayloadHash, "rejected", "unsupported_command")
+	}
 	switch command.Command {
 	case "status":
 		return r.successResponse(request, r.statusPayload())

@@ -5,7 +5,6 @@ private final class ProjectCIResponseCache {
 
     private let lock = NSLock()
     private var auth: (storedAt: Date, value: GitHubAuthSnapshot)?
-    private var workflows: [String: (storedAt: Date, value: LoadResponse<[GitHubWorkflow]>)] = [:]
     private var runs: [String: (storedAt: Date, value: LoadResponse<[GitHubRun]>)] = [:]
 
     func cachedAuth(maxAge: TimeInterval) -> GitHubAuthSnapshot? {
@@ -18,27 +17,6 @@ private final class ProjectCIResponseCache {
     func storeAuth(_ value: GitHubAuthSnapshot) {
         locked {
             auth = (Date(), value)
-        }
-    }
-
-    func cachedWorkflows(slug: String, maxAge: TimeInterval) -> LoadResponse<[GitHubWorkflow]>? {
-        locked {
-            guard let cached = workflows[slug.lowercased()],
-                Date().timeIntervalSince(cached.storedAt) <= maxAge
-            else { return nil }
-            return cached.value
-        }
-    }
-
-    func storeWorkflows(_ value: LoadResponse<[GitHubWorkflow]>, slug: String) {
-        locked {
-            workflows[slug.lowercased()] = (Date(), value)
-        }
-    }
-
-    func invalidateWorkflows(slug: String) {
-        locked {
-            workflows[slug.lowercased()] = nil
         }
     }
 
@@ -57,6 +35,10 @@ private final class ProjectCIResponseCache {
         }
     }
 
+    func invalidateRuns(slug: String) {
+        locked { runs[slug.lowercased()] = nil }
+    }
+
     private func locked<Value>(_ body: () -> Value) -> Value {
         lock.lock()
         defer { lock.unlock() }
@@ -65,11 +47,8 @@ private final class ProjectCIResponseCache {
 }
 
 extension ProjectCIService {
-    /// Drops the cached `gh workflow list` result for a repo so the next load
-    /// sees a just-installed/removed workflow instead of a stale pre-change
-    /// snapshot (cache TTL is 900s, longer than anyone will wait after an install).
-    static func invalidateWorkflowsCache(forRepositorySlug slug: String) {
-        ProjectCIResponseCache.shared.invalidateWorkflows(slug: slug)
+    static func invalidateRunsCache(forRepositorySlug slug: String) {
+        ProjectCIResponseCache.shared.invalidateRuns(slug: slug)
     }
 
     func loadAuthStatus() async -> GitHubAuthSnapshot {
@@ -103,106 +82,12 @@ extension ProjectCIService {
         return snapshot
     }
 
-    func loadWorkflows(for project: CIProject, forceRefresh: Bool = false) async -> LoadResponse<
-        [GitHubWorkflow]
-    > {
-        if !forceRefresh,
-            let cached = ProjectCIResponseCache.shared.cachedWorkflows(
-                slug: project.repositorySlug, maxAge: 900)
-        {
-            return cached
-        }
-        if await GitHubRateLimitGate.shared.isPaused() {
-            let response = await loadWorkflowFilesViaGit(
-                for: project, apiError: "GitHub rate limit reached.")
-            ProjectCIResponseCache.shared.storeWorkflows(response, slug: project.repositorySlug)
-            return response
-        }
-        let command = """
-            gh workflow list --repo \(quoted(project.repositorySlug)) --all --limit 100 --json id,name,path,state
-            """
-        let result = await ShellClient.run(command, timeout: 15, config: config)
-        await GitHubRateLimitGate.shared.note(result: result, config: config)
-        if result.exitCode != 0 || result.output.data(using: .utf8) == nil {
-            let response = await loadWorkflowFilesViaGit(
-                for: project,
-                apiError: trimmedError(result.output, fallback: "Failed to load workflows.")
-            )
-            ProjectCIResponseCache.shared.storeWorkflows(response, slug: project.repositorySlug)
-            return response
-        }
-
-        if result.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let response = LoadResponse(value: [GitHubWorkflow]())
-            ProjectCIResponseCache.shared.storeWorkflows(response, slug: project.repositorySlug)
-            return response
-        }
-
-        guard let data = result.output.data(using: .utf8) else {
-            let response = LoadResponse<[GitHubWorkflow]>(error: "Failed to read workflow response.")
-            ProjectCIResponseCache.shared.storeWorkflows(response, slug: project.repositorySlug)
-            return response
-        }
-
-        do {
-            let response = LoadResponse(
-                value: try JSONDecoder().decode([GitHubWorkflow].self, from: data))
-            ProjectCIResponseCache.shared.storeWorkflows(response, slug: project.repositorySlug)
-            return response
-        } catch {
-            let response = LoadResponse<[GitHubWorkflow]>(error: error.localizedDescription)
-            ProjectCIResponseCache.shared.storeWorkflows(response, slug: project.repositorySlug)
-            return response
-        }
-    }
-
-    func loadWorkflowFilesViaGit(for project: CIProject, apiError: String) async -> LoadResponse<
-        [GitHubWorkflow]
-    > {
-        let command = """
-            tmp=$(mktemp -d)
-            cleanup() { rm -rf "$tmp"; }
-            trap cleanup EXIT
-            if git clone --depth 1 --filter=blob:none --sparse \(quoted(cloneURL(for: project))) "$tmp/repo" >/dev/null 2>&1; then
-              cd "$tmp/repo" || exit 1
-              git sparse-checkout set .github/workflows >/dev/null 2>&1 || true
-              find .github/workflows -maxdepth 1 -type f \\( -name '*.yml' -o -name '*.yaml' \\) -print 2>/dev/null | sort
-            fi
-            """
-        let result = await ShellClient.run(command, timeout: 30, config: config)
-        let paths = result.output
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-
-        guard !paths.isEmpty else {
-            return LoadResponse(error: apiError)
-        }
-
-        let workflows = paths.map { path in
-            GitHubWorkflow(
-                id: "git:\(project.normalizedSlug):\(path)",
-                name: workflowName(from: path),
-                path: path,
-                state: "detected"
-            )
-        }
-        return LoadResponse(value: workflows)
-    }
-
-    func workflowSource(for project: CIProject, path: String) async -> String? {
-        let command =
-            "set -o pipefail; gh api \(quoted("repos/\(project.repositorySlug)/contents/\(path)")) --jq .content | base64 -D"
-        let result = await ShellClient.run(command, timeout: 15, config: config)
-        return result.exitCode == 0 ? result.output : nil
-    }
-
     func loadRuns(for project: CIProject, forceRefresh: Bool = false) async -> LoadResponse<
         [GitHubRun]
     > {
         if !forceRefresh,
             let cached = ProjectCIResponseCache.shared.cachedRuns(
-                slug: project.repositorySlug, maxAge: 10)
+                slug: project.repositorySlug, maxAge: 60)
         {
             return cached
         }
@@ -210,20 +95,49 @@ extension ProjectCIService {
             let when = pause.until.formatted(date: .omitted, time: .shortened)
             return LoadResponse(error: "\(pause.reason). Retrying after \(when).")
         }
-        let command = """
-            gh run list --repo \(quoted(project.repositorySlug)) --limit 20 --json databaseId,attempt,status,conclusion,displayTitle,workflowName,headBranch,headSha,event,createdAt,updatedAt,url
+        let pullsCommand = """
+            gh api --cache 60s \(quoted("repos/\(project.repositorySlug)/pulls?state=open&sort=updated&direction=desc&per_page=3"))
             """
-        let result = await ShellClient.run(command, timeout: 15, config: config)
-        await GitHubRateLimitGate.shared.note(result: result, config: config)
-        guard result.exitCode == 0, let data = result.output.data(using: .utf8) else {
+        let pullsResult = await ShellClient.run(pullsCommand, timeout: 15, config: config)
+        await GitHubRateLimitGate.shared.note(result: pullsResult, config: config)
+        guard pullsResult.exitCode == 0, let pullsData = pullsResult.output.data(using: .utf8) else {
             let response = LoadResponse<[GitHubRun]>(
-                error: trimmedError(result.output, fallback: "Failed to load workflow runs."))
+                error: trimmedError(pullsResult.output, fallback: "Failed to load open pull requests."))
             ProjectCIResponseCache.shared.storeRuns(response, slug: project.repositorySlug)
             return response
         }
 
         do {
-            let response = LoadResponse(value: try JSONDecoder().decode([GitHubRun].self, from: data))
+            let pullRequests = try JSONDecoder().decode([GitHubPullRequestHead].self, from: pullsData)
+            var runs: [GitHubRun] = []
+            var errors: [String] = []
+            for pullRequest in pullRequests where Self.isCommitSHA(pullRequest.head.sha) {
+                if await GitHubRateLimitGate.shared.isPaused() {
+                    errors.append("GitHub rate limit paused Check Runs refresh.")
+                    break
+                }
+                let checkCommand = """
+                    gh api --cache 60s \(quoted("repos/\(project.repositorySlug)/commits/\(pullRequest.head.sha)/check-runs?per_page=100"))
+                    """
+                let checkResult = await ShellClient.run(checkCommand, timeout: 15, config: config)
+                await GitHubRateLimitGate.shared.note(result: checkResult, config: config)
+                guard checkResult.exitCode == 0,
+                      let checkData = checkResult.output.data(using: .utf8) else {
+                    errors.append("Check Runs unavailable for PR #\(pullRequest.number).")
+                    continue
+                }
+                do {
+                    let checkRuns = try JSONDecoder().decode(GitHubCheckRunsResponse.self, from: checkData)
+                    runs.append(contentsOf: checkRuns.checkRuns.map {
+                        $0.projectRun(pullRequest: pullRequest, repositorySlug: project.repositorySlug)
+                    })
+                } catch {
+                    errors.append("Unable to decode Check Runs for PR #\(pullRequest.number).")
+                }
+            }
+            let uniqueRuns = Dictionary(runs.map { ($0.databaseId, $0) }, uniquingKeysWith: { first, _ in first })
+            let sortedRuns = uniqueRuns.values.sorted { $0.createdAt > $1.createdAt }
+            let response = LoadResponse(value: sortedRuns, error: errors.isEmpty ? nil : errors.joined(separator: "\n"))
             ProjectCIResponseCache.shared.storeRuns(response, slug: project.repositorySlug)
             return response
         } catch {
@@ -233,9 +147,14 @@ extension ProjectCIService {
         }
     }
 
-    func state(workflows: [GitHubWorkflow], runs: [GitHubRun]) -> ServiceState {
+    private static func isCommitSHA(_ value: String) -> Bool {
+        (value.count == 40 || value.count == 64)
+            && value.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0) }
+    }
+
+    func state(runs: [GitHubRun]) -> ServiceState {
         guard let latestRun = runs.first else {
-            return workflows.isEmpty ? .unknown : .online
+            return .unknown
         }
 
         if latestRun.status != "completed" {

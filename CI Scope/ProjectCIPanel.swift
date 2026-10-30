@@ -13,10 +13,9 @@ struct ProjectCIPanel: View {
     let onAttachToRunner: () -> Void
     let onRemoveScript: (AutomationScript) -> Void
     @ObservedObject var installViewModel: AutomationScriptInstallViewModel
-    @State var codeLinterStatus: CodeLinterWorkflowStatus = .unavailable
 
     var body: some View {
-        PanelShell(title: "GitHub CI", icon: "point.3.connected.trianglepath.dotted") {
+        PanelShell(title: "Gate Status", icon: "point.3.connected.trianglepath.dotted") {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
@@ -82,13 +81,13 @@ struct ProjectCIPanel: View {
                         LimitedStatusRow(
                             title: "Repository", value: project.remoteURL, icon: "link", state: .online)
                         LimitedStatusRow(
-                            title: "GitHub Actions", value: ciSummary, icon: "checkmark.seal",
+                            title: "Gate Checks", value: ciSummary, icon: "checkmark.seal",
                             state: snapshot?.state ?? .unknown)
                         LimitedStatusRow(
                             title: "CI mode", value: ciModeSummary, icon: "square.stack.3d.up",
                             state: ciModeState)
                         LimitedStatusRow(
-                            title: "MacBook runner", value: localRunnerSummary, icon: "desktopcomputer",
+                            title: "Mac Agent", value: localRunnerSummary, icon: "desktopcomputer",
                             state: snapshot?.localRunner.state ?? .unknown)
                         runnerAccessRow
                         if V2ClientFeature.statusAdapterEnabled() {
@@ -103,22 +102,14 @@ struct ProjectCIPanel: View {
                         RecommendedGatesButton(
                             project: project,
                             scripts: scripts,
-                            isInstalled: { $0.matchingWorkflow(in: snapshot) != nil },
+                            isInstalled: { $0.matchingGate(in: snapshot) != nil },
                             installViewModel: installViewModel
                         )
                         Spacer()
                     }
 
-                    if let script = codeLinterScript, let workflow = script.matchingWorkflow(in: snapshot) {
-                        codeLinterStatusRow(script: script, workflow: workflow)
-                    }
-
-                    if let unifiedChecks = snapshot?.unifiedChecks {
-                        UnifiedChecksSection(snapshot: unifiedChecks)
-                    }
-
-                    if let error = snapshot?.unifiedChecksError {
-                        ErrorBox(text: "Unified checks: \(error)")
+                    if let error = snapshot?.gateManifestError {
+                        ErrorBox(text: "Gate manifest: \(error)")
                     }
 
                     if let error = snapshot?.error {
@@ -137,24 +128,18 @@ struct ProjectCIPanel: View {
                         )
                     }
 
-                    if !unmanagedWorkflows.isEmpty {
-                        ProjectWorkflowList(workflows: unmanagedWorkflows)
-                    }
-
                     if let snapshot, !snapshot.runs.isEmpty {
                         ProjectRunList(runs: snapshot.runs)
                     }
 
-                    if snapshot?.error == nil, snapshot?.workflows.isEmpty != false,
-                        snapshot?.runs.isEmpty != false, !isLoading
+                    if snapshot?.error == nil, snapshot?.runs.isEmpty != false, !isLoading
                     {
-                        EmptyState(icon: "icloud.slash", text: "No actions available")
+                        EmptyState(icon: "checkmark.seal", text: "No gate checks yet")
                     }
                 }
                 .padding(12)
             }
         }
-        .task(id: codeLinterWorkflowPath) { await refreshCodeLinterStatus() }
     }
 
     var ciSummary: String {
@@ -162,29 +147,28 @@ struct ProjectCIPanel: View {
             return isLoading ? "Loading" : "Not loaded"
         }
         if let error = snapshot.error, !error.isEmpty {
-            if snapshot.workflows.isEmpty && snapshot.runs.isEmpty {
+            if snapshot.runs.isEmpty {
                 return "Error"
             }
-            let runs = snapshot.runs.isEmpty ? "runs unavailable" : "\(snapshot.runs.count) runs"
-            return "\(snapshot.workflows.count) workflows · \(runs)"
+            return "\(snapshot.runs.count) check runs · partial"
         }
-        if snapshot.workflows.isEmpty && snapshot.runs.isEmpty {
-            return "No actions available"
+        if snapshot.runs.isEmpty {
+            return "No gate checks yet"
         }
-        return "\(snapshot.workflows.count) workflows · \(snapshot.runs.count) runs"
+        return "\(snapshot.runs.count) check runs"
     }
 
     var ciModeSummary: String {
-        if let count = snapshot?.unifiedChecks?.manifest.checks.count {
-            return "Unified · \(count) checks"
+        if let count = snapshot?.gateManifest?.checks.count {
+            return "Local manifest · \(count) gates"
         }
-        if snapshot?.unifiedChecksError != nil { return "Manifest unavailable" }
-        return "Legacy workflows"
+        if snapshot?.gateManifestError != nil { return "Manifest unavailable" }
+        return "No local manifest"
     }
 
     var ciModeState: ServiceState {
-        if snapshot?.unifiedChecks != nil { return .online }
-        if snapshot?.unifiedChecksError != nil { return .warning }
+        if snapshot?.gateManifest != nil { return .online }
+        if snapshot?.gateManifestError != nil { return .warning }
         return .unknown
     }
 
@@ -192,33 +176,10 @@ struct ProjectCIPanel: View {
         guard snapshot != nil else { return [] }
 
         let matches = scripts.compactMap { script -> InstalledAutomationScript? in
-            guard let workflow = script.matchingWorkflow(in: snapshot) else { return nil }
-            return InstalledAutomationScript(script: script, workflow: workflow)
+            guard let check = script.matchingGate(in: snapshot) else { return nil }
+            return InstalledAutomationScript(script: script, check: check)
         }
-
-        return matches.reduce(into: []) { result, match in
-            guard let workflowPath = match.workflow.path?.normalizedWorkflowPath else {
-                result.append(match)
-                return
-            }
-            if let existingIndex = result.firstIndex(where: {
-                $0.workflow.path?.normalizedWorkflowPath == workflowPath
-            }) {
-                if match.workflow.name == match.script.title {
-                    result[existingIndex] = match
-                }
-            } else {
-                result.append(match)
-            }
-        }
-    }
-
-    var unmanagedWorkflows: [GitHubWorkflow] {
-        let managedPaths = Set(installedScripts.compactMap { $0.workflow.path?.normalizedWorkflowPath })
-        return snapshot?.workflows.filter { workflow in
-            guard let path = workflow.path?.normalizedWorkflowPath else { return true }
-            return !managedPaths.contains(path)
-        } ?? []
+        return matches
     }
 
     var projectInfoColumns: [GridItem] {
@@ -256,14 +217,5 @@ struct ProjectCIPanel: View {
 
     func openGitHubRepository() {
         NSWorkspace.shared.open(githubURL)
-    }
-}
-
-extension String {
-    fileprivate var normalizedWorkflowPath: String {
-        trimmed
-            .replacingOccurrences(of: "\\", with: "/")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            .lowercased()
     }
 }

@@ -31,6 +31,7 @@ func TestLoadBootstrapConfigAcceptsStrictStagingValues(t *testing.T) {
 		"CI_SCOPE_SOCKET_PATH": "/tmp/ci-scope/agent.sock", "CI_SCOPE_STATE_ROOT": "/tmp/ci-scope/state",
 		"CI_SCOPE_HEARTBEAT_INTERVAL_MS": "5000", "CI_SCOPE_HTTP_TIMEOUT_MS": "2000",
 	}
+	addLocalGateBootstrap(env)
 	config, err := LoadBootstrapConfig(func(key string) string { return env[key] })
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +51,7 @@ func TestLoadBootstrapConfigAcceptsPoolIdentityWithoutEnrollment(t *testing.T) {
 		"CI_SCOPE_SOCKET_PATH": "/tmp/ci-scope/agent.sock", "CI_SCOPE_STATE_ROOT": "/tmp/ci-scope/state",
 		"CI_SCOPE_POOL_IDENTITY": "forkhorizon-production-vps",
 	}
+	addLocalGateBootstrap(env)
 	config, err := LoadBootstrapConfig(func(key string) string { return env[key] })
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +72,7 @@ func TestLoadBootstrapConfigRejectsPartialEnrollment(t *testing.T) {
 		"CI_SCOPE_POOL_IDENTITY":    "forkhorizon-production-vps",
 		"CI_SCOPE_ENROLLMENT_TOKEN": "token",
 	}
+	addLocalGateBootstrap(env)
 	if _, err := LoadBootstrapConfig(func(key string) string { return env[key] }); err == nil {
 		t.Fatal("partial enrollment unexpectedly accepted")
 	}
@@ -84,12 +87,13 @@ func TestLoadBootstrapConfigDoesNotUseKeychainWhenExplicitSecretsArePresent(t *t
 		"CI_SCOPE_CREDENTIAL_ID": "credential", "CI_SCOPE_SESSION_REQUEST_ID": "request",
 		"CI_SCOPE_SOCKET_PATH": "/tmp/ci-scope/agent.sock", "CI_SCOPE_STATE_ROOT": "/tmp/ci-scope/state",
 	}
+	addLocalGateBootstrap(env)
 	if _, err := LoadBootstrapConfig(func(key string) string { return env[key] }); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestLoadBootstrapConfigAcceptsExplicitRunnerOptIn(t *testing.T) {
+func TestLoadBootstrapConfigRejectsRunnerListenerConfiguration(t *testing.T) {
 	env := map[string]string{
 		"CI_SCOPE_CONTROL_PLANE_URL": "https://example.test",
 		"CI_SCOPE_CREDENTIAL_PROOF":  "proof",
@@ -100,19 +104,17 @@ func TestLoadBootstrapConfigAcceptsExplicitRunnerOptIn(t *testing.T) {
 		"CI_SCOPE_RUNNER_EXECUTABLE": "/opt/ci/runner", "CI_SCOPE_RUNNER_WORKSPACE_ROOT": "/Users/ci/workspaces",
 		"CI_SCOPE_RUNNER_SCRIPT": "/Users/ci/workspaces/run.sh",
 	}
-	config, err := LoadBootstrapConfig(func(key string) string { return env[key] })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.RunnerExecutable != "/opt/ci/runner" || config.RunnerWorkspaceRoot != "/Users/ci/workspaces" || config.RunnerScript != "/Users/ci/workspaces/run.sh" {
-		t.Fatalf("runner config = %+v", config)
-	}
-	env["CI_SCOPE_RUNNER_SCRIPT"] = ""
+	addLocalGateBootstrap(env)
 	if _, err := LoadBootstrapConfig(func(key string) string { return env[key] }); err == nil {
-		t.Fatal("configured runner without an explicit script unexpectedly accepted")
+		t.Fatal("Runner.Listener configuration unexpectedly accepted")
 	}
-	env["CI_SCOPE_RUNNER_WORKSPACE_ROOT"] = ""
-	if _, err := LoadBootstrapConfig(func(key string) string { return env[key] }); err == nil {
-		t.Fatal("partial runner config unexpectedly accepted")
-	}
+}
+
+func addLocalGateBootstrap(env map[string]string) {
+	env["CI_SCOPE_EXECUTOR_MODE"] = localGateExecutorMode
+	env["CI_SCOPE_GATES_ROOT"] = "/opt/ci-gates"
+	env["CI_SCOPE_GATES_SHA"] = "0123456789abcdef0123456789abcdef01234567"
+	env["CI_SCOPE_GITHUB_CLI"] = "/opt/homebrew/bin/gh"
+	env["CI_SCOPE_LOCAL_GATE_ROOT"] = "/private/tmp/ci-scope-jobs"
+	env["CI_SCOPE_SANDBOX_EXEC"] = "/usr/bin/sandbox-exec"
 }

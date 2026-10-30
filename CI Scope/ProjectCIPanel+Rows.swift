@@ -9,10 +9,10 @@ extension ProjectCIPanel {
                 .frame(width: 18)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("MacBook runner")
+                Text("Mac Agent")
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
-                Text(isV2Managed ? "V2 Managed" : "No MacBook runner access")
+                Text(isV2Managed ? "VPS queue enabled" : "Not attached to VPS queue")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -77,81 +77,5 @@ struct ProjectLiveWorkSection: View {
                 LiveWorkCard(item: item, compact: true)
             }
         }
-    }
-}
-
-struct UnifiedChecksSection: View {
-    let snapshot: UnifiedChecksSnapshot
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Label("CI Scope / Checks", systemImage: "checkmark.seal")
-                    .font(.callout.weight(.semibold))
-                Spacer()
-                if let run = snapshot.run, let url = URL(string: run.url) {
-                    Link("Open run", destination: url)
-                        .font(.caption.weight(.semibold))
-                }
-            }
-
-            HStack(spacing: 6) {
-                Text(snapshot.run?.compactConclusion ?? "No runs")
-                Text("·")
-                Text(snapshot.artifact.description)
-                if let timings = snapshot.report?.timings {
-                    Text("·")
-                    Text("checks \(duration(timings.ordinaryMs)) · AI \(duration(timings.aiMs))")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            if let report = snapshot.report {
-                ForEach(report.checks) { check in
-                    checkRow(CheckRowInfo(check: check))
-                }
-            } else {
-                let pendingStatus = snapshot.run?.status == "completed" ? "unavailable" : "queued"
-                ForEach(snapshot.manifest.checks) { check in
-                    checkRow(CheckRowInfo(pending: check, status: pendingStatus))
-                }
-            }
-        }
-    }
-
-    private func checkRow(_ row: CheckRowInfo) -> some View {
-        HStack(spacing: 8) {
-            StatusDot(state: state(status: row.status, required: row.required))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.id)
-                    .font(.callout.weight(.semibold))
-                Text([row.type, row.detail].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-            Text(row.durationMs.map(duration) ?? row.status)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .background(Color.secondary.opacity(0.055))
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-    }
-
-    private func state(status: String, required: Bool?) -> ServiceState {
-        switch status {
-        case "passed": .online
-        case "queued", "running", "skipped", "cancelled": .warning
-        case "failed", "timed_out", "infra_error": required == false ? .warning : .offline
-        default: .unknown
-        }
-    }
-
-    private func duration(_ milliseconds: Int) -> String {
-        milliseconds < 1_000 ? "\(milliseconds) ms" : "\(milliseconds / 1_000) s"
     }
 }

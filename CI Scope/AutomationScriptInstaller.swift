@@ -71,9 +71,9 @@ struct AutomationScriptInstaller {
         let branchExists = await remoteBranchExists(renderer.branchName, cwd: repoURL)
         try await checkoutBranch(renderer.branchName, exists: branchExists, cwd: repoURL)
         let files = try renderer.renderedFiles()
-        try write(files, to: repoURL)
-        try await stage(files, cwd: repoURL)
-        return files
+        let changedFiles = try write(files, to: repoURL)
+        try await stage(changedFiles, cwd: repoURL)
+        return changedFiles
     }
 
     func remove(
@@ -168,28 +168,90 @@ struct AutomationScriptInstaller {
         )
     }
 
-    func write(_ files: [AutomationScriptFile], to repoURL: URL) throws {
+    func write(_ files: [AutomationScriptFile], to repoURL: URL) throws -> [AutomationScriptFile] {
+        var written: [AutomationScriptFile] = []
         for file in files {
             let destinationURL = try repoURL.safelyAppendingPathComponent(file.destinationPath)
+            if file.destinationPath == ".ci-scope.json" {
+                let symlink = try destinationURL.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink ?? false
+                guard !symlink else {
+                    throw AutomationScriptError.invalidValue("The existing CI Scope manifest is a symlink; it was left unchanged.")
+                }
+                let contents = try mergingManifest(file.contents, at: destinationURL)
+                try fileManager.createDirectory(
+                    at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try contents.write(to: destinationURL, atomically: true, encoding: .utf8)
+                written.append(file)
+                continue
+            }
+            if fileManager.fileExists(atPath: destinationURL.path) { continue }
             try fileManager.createDirectory(
                 at: destinationURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
             try file.contents.write(to: destinationURL, atomically: true, encoding: .utf8)
+            written.append(file)
         }
+        return written
     }
 
     func stage(_ files: [AutomationScriptFile], cwd: URL) async throws {
+        guard !files.isEmpty else { return }
         _ = try await run(stageCommand(for: files), cwd: cwd, step: "Stage automation files")
     }
 
     func remove(_ files: [AutomationScriptFile], cwd: URL) async throws {
-        guard !files.isEmpty else { return }
-        _ = try await run(
-            "git rm -f --ignore-unmatch -- \(gitPaths(files))",
-            cwd: cwd,
-            step: "Remove automation files"
-        )
+        guard let manifest = files.first(where: { $0.destinationPath == ".ci-scope.json" }) else { return }
+        let manifestURL = try cwd.safelyAppendingPathComponent(manifest.destinationPath)
+        guard fileManager.fileExists(atPath: manifestURL.path) else { return }
+        let currentData = try Data(contentsOf: manifestURL)
+        let incomingData = Data(manifest.contents.utf8)
+        _ = try CIScopeManifest.decode(currentData)
+        _ = try CIScopeManifest.decode(incomingData)
+        let current = try JSONSerialization.jsonObject(with: currentData) as? [String: Any]
+        let incoming = try JSONSerialization.jsonObject(with: incomingData) as? [String: Any]
+        guard let current, let incoming,
+              let existingChecks = current["checks"] as? [[String: Any]],
+              let incomingChecks = incoming["checks"] as? [[String: Any]] else {
+            throw AutomationScriptError.invalidValue("The existing CI Scope manifest is invalid; it was left unchanged.")
+        }
+        let removedIDs = Set(incomingChecks.compactMap { $0["id"] as? String })
+        let retained = existingChecks.filter { !removedIDs.contains($0["id"] as? String ?? "") }
+        if retained.isEmpty {
+            try fileManager.removeItem(at: manifestURL)
+            _ = try await run("git rm -f --ignore-unmatch -- .ci-scope.json", cwd: cwd, step: "Remove gate registration")
+        } else {
+            var updated = current
+            updated["checks"] = retained
+            let data = try JSONSerialization.data(withJSONObject: updated, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: manifestURL, options: .atomic)
+            _ = try await run("git add -- .ci-scope.json", cwd: cwd, step: "Update gate registration")
+        }
+    }
+
+    private func mergingManifest(_ incomingText: String, at url: URL) throws -> String {
+        let incomingData = Data(incomingText.utf8)
+        _ = try CIScopeManifest.decode(incomingData)
+        let incoming = try JSONSerialization.jsonObject(with: incomingData) as? [String: Any]
+        guard var incoming, let incomingChecks = incoming["checks"] as? [[String: Any]], !incomingChecks.isEmpty else {
+            throw AutomationScriptError.invalidValue("The gate manifest to install is invalid.")
+        }
+        guard fileManager.fileExists(atPath: url.path) else {
+            return incomingText
+        }
+        let existingData = try Data(contentsOf: url)
+        _ = try CIScopeManifest.decode(existingData)
+        let existing = try JSONSerialization.jsonObject(with: existingData) as? [String: Any]
+        guard let existing, (existing["version"] as? Int) == 1,
+              let existingChecks = existing["checks"] as? [[String: Any]] else {
+            throw AutomationScriptError.invalidValue("The existing CI Scope manifest is invalid; it was left unchanged.")
+        }
+        var checks = existingChecks
+        let existingIDs = Set(existingChecks.compactMap { $0["id"] as? String })
+        checks.append(contentsOf: incomingChecks.filter { !existingIDs.contains($0["id"] as? String ?? "") })
+        incoming["checks"] = checks
+        let data = try JSONSerialization.data(withJSONObject: incoming, options: [.prettyPrinted, .sortedKeys])
+        return String(decoding: data, as: UTF8.self) + "\n"
     }
 
     private func stageCommand(for files: [AutomationScriptFile]) -> String {

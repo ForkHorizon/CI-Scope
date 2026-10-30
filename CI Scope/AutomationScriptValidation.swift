@@ -52,9 +52,6 @@ enum AutomationScriptValidator {
         guard !script.files.isEmpty else {
             throw AutomationScriptError.invalidValue("Script must include at least one file.")
         }
-        guard !script.runnerLabels.isEmpty else {
-            throw AutomationScriptError.invalidValue("Runner labels / runs-on is required.")
-        }
     }
 
     private static func validateFiles(_ files: [AutomationScriptFile]) throws {

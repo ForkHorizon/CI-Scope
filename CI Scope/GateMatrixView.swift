@@ -48,7 +48,7 @@ struct GateMatrixView: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
-            Text("Configured gates on each repository's default branch; check marks do not indicate passing runs")
+            Text("Local gates configured on each repository's default branch; check marks do not indicate passing runs")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -167,7 +167,7 @@ struct GateMatrixView: View {
             Image(systemName: "questionmark.circle")
                 .font(.body)
                 .foregroundStyle(.orange)
-                .help("Could not verify \(script.title) on \(project.repositorySlug). Refresh after GitHub access recovers.")
+                .help("Could not read the gate manifest for \(project.repositorySlug). Refresh after GitHub access recovers.")
         case .missing:
             Button {
                 install(script, into: project)

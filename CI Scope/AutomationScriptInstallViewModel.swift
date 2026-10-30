@@ -45,7 +45,7 @@ final class AutomationScriptInstallViewModel: ObservableObject {
                     variableValues: variableValues,
                     mode: mode
                 )
-                ProjectCIService.invalidateWorkflowsCache(forRepositorySlug: project.repositorySlug)
+                ProjectCIService.invalidateRunsCache(forRepositorySlug: project.repositorySlug)
                 snapshots[snapshotKey] = .succeeded(result)
                 onSuccess()
             } catch {
@@ -73,7 +73,7 @@ final class AutomationScriptInstallViewModel: ObservableObject {
             do {
                 let result = try await installer.installBundle(
                     scripts: scripts, project: project, mode: mode)
-                ProjectCIService.invalidateWorkflowsCache(forRepositorySlug: project.repositorySlug)
+                ProjectCIService.invalidateRunsCache(forRepositorySlug: project.repositorySlug)
                 snapshots[snapshotKey] = .succeeded(result)
                 onSuccess()
             } catch {
@@ -102,7 +102,7 @@ final class AutomationScriptInstallViewModel: ObservableObject {
                     project: project,
                     variableValues: defaultValues(for: script)
                 )
-                ProjectCIService.invalidateWorkflowsCache(forRepositorySlug: project.repositorySlug)
+                ProjectCIService.invalidateRunsCache(forRepositorySlug: project.repositorySlug)
                 snapshots[snapshotKey] = .succeeded(result)
                 onSuccess()
             } catch {

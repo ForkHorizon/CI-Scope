@@ -86,63 +86,29 @@ final class V2ClientXCTest: XCTestCase {
         }
     }
 
-    func testUnifiedReportRequiresMatchingRunIdentity() throws {
-        let project = CIProject(
-            id: "forkhorizon/soma", title: "Soma", repositoryOwner: "ForkHorizon",
-            repositoryName: "Soma", repositorySlug: "ForkHorizon/Soma",
-            remoteURL: "https://github.com/ForkHorizon/Soma.git")
-        let run = GitHubRun(
-            databaseId: 42, attempt: 2, status: "completed", conclusion: "success",
-            displayTitle: "Unified", workflowName: "CI Scope", headBranch: "feature",
-            headSha: "abc123", event: "pull_request", createdAt: "", updatedAt: "",
-            url: "https://github.com/ForkHorizon/Soma/actions/runs/42")
-        let valid = Data(
-            #"{"version":1,"status":"passed","head":"abc123","run":{"repository":"ForkHorizon/Soma","run_id":"42","attempt":"2","checked_sha":"merge456"},"checks":[{"id":"lint","type":"code-linter","status":"passed","required":true,"duration_ms":10}],"timings":{"ordinary_ms":10,"ai_ms":0}}"#
-                .utf8)
-        let report = try UnifiedChecksReport.decode(valid, project: project, run: run)
-        XCTAssertEqual(report.checks.first?.durationMs, 10)
-
-        let wrongAttempt = Data(
-            #"{"version":1,"status":"passed","head":"abc123","run":{"repository":"ForkHorizon/Soma","run_id":"42","attempt":"1","checked_sha":"merge456"},"checks":[]}"#
-                .utf8)
-        XCTAssertThrowsError(
-            try UnifiedChecksReport.decode(wrongAttempt, project: project, run: run)
-        ) { error in
-            XCTAssertEqual(error.localizedDescription, UnifiedChecksError.reportIdentityMismatch.localizedDescription)
-        }
-    }
-
-    func testUnifiedChecksSeedRendersPinnedWorkflowAndManifest() throws {
+    func testUnifiedChecksSeedRendersLocalManifestWithoutWorkflow() throws {
         XCTAssertTrue(AutomationScriptSeedProvider.defaultSeedIDs.contains("ci-scope-unified-checks"))
         let script = AutomationScriptSeedProvider.fallbackUnifiedChecksSeed()
         let project = CIProject(
             id: "forkhorizon/soma", title: "Soma", repositoryOwner: "ForkHorizon",
             repositoryName: "Soma", repositorySlug: "ForkHorizon/Soma",
             remoteURL: "https://github.com/ForkHorizon/Soma.git")
-        let sha = String(repeating: "a", count: 40)
         let renderer = AutomationScriptRenderer(
             script: script,
             project: project,
-            variableValues: ["gates_sha": sha],
+            variableValues: [:],
             defaultBranch: "main")
 
         try renderer.validate()
         let files = try renderer.renderedFiles()
-        XCTAssertEqual(Set(files.map(\.destinationPath)), [".ci-scope.json", ".github/workflows/ci-scope-checks.yml"])
-        let workflow = try XCTUnwrap(files.first { $0.id == "workflow" }?.contents)
-        XCTAssertTrue(workflow.contains("CI_SCOPE_GATES_SHA: \(sha)"))
-        XCTAssertTrue(workflow.contains("git show \"$BASE_SHA:.ci-scope.json\""))
-        XCTAssertTrue(workflow.contains("EVENT_NAME\" == \"pull_request\" || \"$EVENT_NAME\" == \"merge_group\""))
-        XCTAssertTrue(workflow.contains("--config \"${{ steps.policy.outputs.config }}\""))
-        XCTAssertTrue(workflow.contains("unsafe policy symlink"))
-        XCTAssertTrue(workflow.contains("target.resolve(strict=False) != target"))
-        XCTAssertFalse(workflow.contains("{{gates_sha}}"))
+        XCTAssertEqual(Set(files.map(\.destinationPath)), [".ci-scope.json"])
+        XCTAssertFalse(files.contains { $0.destinationPath.hasPrefix(".github/workflows/") })
         XCTAssertNoThrow(
             try JSONSerialization.jsonObject(
                 with: Data(try XCTUnwrap(files.first { $0.id == "manifest" }?.contents).utf8)))
     }
 
-    func testUnifiedChecksSeedRejectsFloatingOrMalformedGatesRef() {
+    func testUnifiedChecksSeedDoesNotRequireRunnerLabelsOrGateSHA() {
         let script = AutomationScriptSeedProvider.fallbackUnifiedChecksSeed()
         let project = CIProject(
             id: "forkhorizon/soma", title: "Soma", repositoryOwner: "ForkHorizon",
@@ -151,34 +117,108 @@ final class V2ClientXCTest: XCTestCase {
         let renderer = AutomationScriptRenderer(
             script: script,
             project: project,
-            variableValues: ["gates_sha": "main"],
+            variableValues: [:],
             defaultBranch: "main")
 
-        XCTAssertThrowsError(try renderer.validate())
+        XCTAssertNoThrow(try renderer.validate())
     }
 }
 
 final class GateCoverageXCTest: XCTestCase {
+    func testSettingsUsesV2PullRequestWebhook() {
+        let settings = CIQueueSettingsSnapshot(
+            serverModeEnabled: true,
+            serverURL: "https://ci.forkhorizon.com/",
+            localToken: "",
+            webhookSecret: "",
+            deepSeekAPIKey: "",
+            machineID: "mac-1",
+            machineName: "Mac",
+            labelsText: "local-gates",
+            capacity: 1
+        )
+        XCTAssertEqual(settings.webhookURL, "https://ci.forkhorizon.com/api/ci/v2/webhooks/github")
+    }
+
     @MainActor
-    func testUnifiedGateAndUnknownStates() throws {
-        let script = try AutomationScriptSeedProvider.loadSeed("code-linter")
-        let workflow = GitHubWorkflow(
-            id: "unified", name: "CI Scope", path: ".github/workflows/ci-scope-checks.yml", state: "active")
+    func testLocalManifestAndUnknownStates() throws {
+        var script = AutomationScript.empty(uniqueID: "code-linter")
+        script.defaultSeedID = "code-linter"
         let manifest = try CIScopeManifest.decode(Data(#"{"version":1,"checks":[{"id":"code-linter","type":"code-linter"}]}"#.utf8))
-        XCTAssertEqual(GateMatrixViewModel.presence(script, workflows: [workflow], manifest: manifest, lookupFailed: false), .installed)
-        XCTAssertEqual(GateMatrixViewModel.presence(script, workflows: [], manifest: nil, lookupFailed: false), .missing)
-        XCTAssertEqual(GateMatrixViewModel.presence(script, workflows: [], manifest: nil, lookupFailed: true), .unknown)
+        var snapshot = ProjectCISnapshot()
+        snapshot.gateManifest = manifest
+        XCTAssertEqual(script.matchingGate(in: snapshot)?.id, "code-linter")
+        XCTAssertNil(script.matchingGate(in: ProjectCISnapshot()))
+        XCTAssertEqual(GateMatrixViewModel.presence(script, manifest: manifest, lookupFailed: false), .installed)
+        XCTAssertEqual(GateMatrixViewModel.presence(script, manifest: nil, lookupFailed: false), .missing)
+        XCTAssertEqual(GateMatrixViewModel.presence(script, manifest: nil, lookupFailed: true), .unknown)
     }
 
     func testStandaloneSeedsPassEffectiveRoutingInputs() throws {
-        for id in ["code-linter", "swift-quality-gate", "swift-compile-gate", "web-quality-gate",
-                   "python-quality-gate", "go-quality-gate", "unity-quality-gate"] {
+        for id in AutomationScriptSeedProvider.defaultSeedIDs {
             let seed = try AutomationScriptSeedProvider.loadSeed(id)
-            let workflow = try XCTUnwrap(seed.files.first { $0.destinationPath.hasPrefix(".github/workflows/") })
-            XCTAssertTrue(workflow.contents.contains("runner-group: Default"), id)
-            XCTAssertTrue(workflow.contents.contains("runner-labels: '{{runner_labels_json}}'"), id)
-            XCTAssertFalse(workflow.contents.contains("runs-on: '{{runner_labels_json}}'"), id)
+            let manifest = try XCTUnwrap(seed.files.first { $0.destinationPath == ".ci-scope.json" })
+            let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(manifest.contents.utf8)) as? [String: Any])
+            XCTAssertNotNil(parsed["checks"], id)
+            XCTAssertFalse(seed.files.contains { $0.destinationPath.hasPrefix(".github/workflows/") }, id)
+            XCTAssertTrue(seed.runnerLabels.isEmpty, id)
             XCTAssertEqual(AutomationScriptInstallMode.localRunner.runnerLabels(for: seed), seed.runnerLabels)
         }
+    }
+
+    func testUnavailableLocalAdaptersAreNotOffered() {
+        XCTAssertThrowsError(try AutomationScriptSeedProvider.loadSeed("web-quality-gate"))
+        XCTAssertThrowsError(try AutomationScriptSeedProvider.loadSeed("unity-quality-gate"))
+    }
+
+    func testInstallerPreservesExistingPolicyAndMergesManifestChecks() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let manifestURL = root.appendingPathComponent(".ci-scope.json")
+        let policyURL = root.appendingPathComponent(".code-linter.json")
+        try Data(#"{"version":1,"checks":[{"id":"existing","type":"code-linter"}]}"#.utf8).write(to: manifestURL)
+        try Data(#"{"max_file_lines":123}"#.utf8).write(to: policyURL)
+
+        let files = [
+            AutomationScriptFile(
+                id: "manifest", destinationPath: ".ci-scope.json", isExecutable: false,
+                contents: #"{"version":1,"checks":[{"id":"new","type":"python-tests"}]}"#),
+            AutomationScriptFile(
+                id: "policy", destinationPath: ".code-linter.json", isExecutable: false,
+                contents: #"{"max_file_lines":600}"#),
+        ]
+        let written = try AutomationScriptInstaller(config: DashboardConfig()).write(files, to: root)
+
+        let manifest = try CIScopeManifest.decode(Data(contentsOf: manifestURL))
+        XCTAssertEqual(manifest.checks.map(\.id), ["existing", "new"])
+        XCTAssertEqual(String(decoding: try Data(contentsOf: policyURL), as: UTF8.self), #"{"max_file_lines":123}"#)
+        XCTAssertEqual(written.map(\.destinationPath), [".ci-scope.json"])
+    }
+}
+
+final class GitHubCheckRunsXCTest: XCTestCase {
+    func testCheckRunsProjectIntoExistingRunRows() throws {
+        let pullRequest = try JSONDecoder().decode(
+            GitHubPullRequestHead.self,
+            from: Data(#"{"number":17,"title":"Add local gates","html_url":"https://github.com/acme/repo/pull/17","head":{"sha":"0123456789012345678901234567890123456789","ref":"feature/local-gates"}}"#.utf8)
+        )
+        let response = try JSONDecoder().decode(
+            GitHubCheckRunsResponse.self,
+            from: Data(#"{"total_count":2,"check_runs":[{"id":51,"name":"Code Linter","status":"completed","conclusion":"success","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","started_at":"2026-10-30T10:00:00Z","completed_at":"2026-10-30T10:00:04Z","created_at":"2026-10-30T10:00:00Z","html_url":"https://github.com/acme/repo/runs/51"},{"id":52,"name":"Python Tests","status":"in_progress","conclusion":null,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","started_at":null,"completed_at":null,"created_at":"2026-10-30T10:00:01Z","html_url":null}]}"#.utf8)
+        )
+
+        let runs = response.checkRuns.map { $0.projectRun(pullRequest: pullRequest, repositorySlug: "acme/repo") }
+        XCTAssertEqual(runs.map(\.databaseId), [51, 52])
+        XCTAssertEqual(runs[0].displayTitle, "Add local gates")
+        XCTAssertEqual(runs[0].workflowName, "Code Linter")
+        XCTAssertEqual(runs[0].event, "pull_request")
+        XCTAssertEqual(runs[0].headBranch, "feature/local-gates")
+        XCTAssertEqual(runs[0].headSha, String(repeating: "a", count: 40))
+        XCTAssertEqual(runs[0].url, "https://github.com/acme/repo/runs/51")
+        XCTAssertEqual(runs[0].updatedAt, "2026-10-30T10:00:04Z")
+        XCTAssertEqual(runs[1].status, "in_progress")
+        XCTAssertEqual(runs[1].url, pullRequest.htmlURL)
     }
 }

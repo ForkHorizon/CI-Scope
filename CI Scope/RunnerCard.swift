@@ -113,16 +113,8 @@ struct RunnerCard: View {
 
             RunnerQueueTimeline(title: "Up next", emptyText: "No queued jobs", items: runner.queuedJobs)
 
-            DisclosureGroup("Runner health") {
+            DisclosureGroup("Agent status") {
                 VStack(alignment: .leading, spacing: 10) {
-                    RunnerWebhookStrip(webhook: runner.webhook)
-                    RunnerSubRunnerDisclosure(subRunners: runner.subRunners)
-
-                    if !runner.missingLabels.isEmpty {
-                        RunnerWarningLine(
-                            text: "Missing labels: \(runner.missingLabels.joined(separator: ", "))")
-                    }
-
                     RunnerLabelStrip(labels: runner.labels)
                 }
                 .padding(.top, 8)

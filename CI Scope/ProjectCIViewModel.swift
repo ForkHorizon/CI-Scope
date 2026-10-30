@@ -58,7 +58,7 @@ final class ProjectCIViewModel: ObservableObject {
         var snapshot = snapshots[project.id] ?? ProjectCISnapshot()
         snapshot.localRunner = localRunner
         snapshot.refreshedAt = Date()
-        if snapshot.workflows.isEmpty && snapshot.runs.isEmpty && snapshot.error == nil {
+        if snapshot.runs.isEmpty && snapshot.error == nil {
             snapshot.state = localRunner.state
         }
         snapshots[project.id] = snapshot

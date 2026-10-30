@@ -26,7 +26,7 @@ struct CIQueueSettingsSnapshot {
     }
 
     var webhookURL: String {
-        normalizedServerURL.isEmpty ? "" : "\(normalizedServerURL)/api/ci/github/webhook"
+        normalizedServerURL.isEmpty ? "" : "\(normalizedServerURL)/api/ci/v2/webhooks/github"
     }
 }
 
@@ -166,29 +166,12 @@ final class CIQueueSettingsStore: ObservableObject {
     }
 
     func testConnection() async throws -> String {
-        let settings = snapshot
-        guard settings.serverModeEnabled else { return "Server mode is off." }
-        guard !settings.normalizedServerURL.isEmpty,
-            let url = URL(string: "\(settings.normalizedServerURL)/api/ci/local/heartbeat")
-        else {
-            return "Server URL is missing."
+        guard v2Control.isConfigured else { return "V2 Agent is not configured on this Mac." }
+        await v2Control.refreshStatusNow()
+        guard let status = v2Control.statusProjection else {
+            return v2Control.lastError ?? "V2 Agent status is unavailable."
         }
-        guard !settings.localToken.isEmpty else { return "Local token is missing." }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(settings.localToken)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "machineId": settings.machineID,
-            "name": settings.machineName,
-            "status": "online",
-            "labels": settings.labels,
-            "capacity": settings.capacity,
-        ])
-        let (_, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        return (200..<300).contains(status) ? "Connected." : "Server returned HTTP \(status)."
+        return status.serverConnected ? "Connected to VPS." : "Mac Agent cannot reach the VPS."
     }
 
     private func persist() {

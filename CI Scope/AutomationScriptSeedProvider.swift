@@ -4,11 +4,13 @@ enum AutomationScriptSeedProvider {
     static let defaultSeedIDs = [
         "ci-scope-unified-checks",
         "code-linter", "swift-quality-gate", "swift-compile-gate",
-        "web-quality-gate", "python-quality-gate", "go-quality-gate",
-        "unity-quality-gate", "slop-review",
+        "python-quality-gate", "go-quality-gate", "slop-review",
     ]
 
     static func loadSeed(_ id: String) throws -> AutomationScript {
+        guard defaultSeedIDs.contains(id) else {
+            throw AutomationScriptError.missingSeed(id)
+        }
         if let script = try loadBundledSeed(id) {
             return script
         }
@@ -21,14 +23,10 @@ enum AutomationScriptSeedProvider {
             return fallbackSwiftQualityGateSeed()
         case "swift-compile-gate":
             return fallbackSwiftCompileGateSeed()
-        case "web-quality-gate":
-            return fallbackWebQualityGateSeed()
         case "python-quality-gate":
             return fallbackPythonQualityGateSeed()
         case "go-quality-gate":
             return fallbackGoQualityGateSeed()
-        case "unity-quality-gate":
-            return fallbackUnityQualityGateSeed()
         case "slop-review":
             return fallbackSlopReviewSeed()
         default:

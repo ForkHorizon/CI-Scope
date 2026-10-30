@@ -34,4 +34,5 @@ type UnixSocketConfig struct {
 	SchedulerHealthy   bool
 	ServerConnected    bool
 	ProjectionLagging  bool
+	ReadOnlyStatus     bool
 }

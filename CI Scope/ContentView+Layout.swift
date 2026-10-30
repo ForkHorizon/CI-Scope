@@ -44,7 +44,7 @@ extension ContentView {
             )
             .padding(14)
         case .settings:
-            SettingsView(store: settingsStore, v2Control: settingsStore.v2Control)
+            SettingsView(store: settingsStore)
         }
     }
 

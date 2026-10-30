@@ -68,21 +68,13 @@ private struct RunnerFleetSummary: View {
                 state: snapshot.queuedJobCount > 0 ? .warning : .online
             )
             .help(
-                "Unified queued workflow jobs from the V2 control plane. The Agent dispatches jobs to runner instances."
-            )
-            RunnerSummaryTile(
-                title: "Sub-runners",
-                value: "\(snapshot.subRunnerCount)",
-                detail: "hidden settings",
-                icon: "slider.horizontal.3",
-                state: snapshot.subRunnerCount > 0 ? .online : .unknown
+                "Gate jobs wait in the VPS queue and run on this Mac."
             )
         }
     }
 
     private var columns: [GridItem] {
         [
-            GridItem(.flexible(), spacing: 10),
             GridItem(.flexible(), spacing: 10),
             GridItem(.flexible(), spacing: 10),
             GridItem(.flexible(), spacing: 10),

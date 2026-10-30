@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -19,6 +20,30 @@ func TestUnixSocketRuntimeRejectsMismatchedFencingContext(t *testing.T) {
 		})
 	if response.Outcome != "rejected" || response.Error == nil || response.Error.Code != "invalid_fencing_context" {
 		t.Fatalf("response=%+v", response)
+	}
+}
+
+func TestReadOnlyStatusSocketRejectsMutatingCommands(t *testing.T) {
+	runtime, err := NewUnixSocketRuntime(UnixSocketConfig{
+		Path: filepath.Join(t.TempDir(), "agent.sock"), LocalEpoch: 1, ServerSessionEpoch: 1,
+		Identity:     ServerMachineIdentity{MachineID: "m", BootID: "b", AgentInstanceID: "a", SessionRequestID: "r", SessionID: "s"},
+		FencingToken: "fence", ReadOnlyStatus: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := json.Marshal(map[string]string{"command": "status"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusResponse := runtime.dispatch(SocketRequestEnvelope{RequestID: "status", Payload: status})
+	if statusResponse.Outcome != "succeeded" {
+		t.Fatalf("status response = %+v", statusResponse)
+	}
+	mutation, _ := json.Marshal(map[string]string{"command": "emergencyStop"})
+	mutationResponse := runtime.dispatch(SocketRequestEnvelope{RequestID: "stop", Payload: mutation})
+	if mutationResponse.Outcome != "rejected" || mutationResponse.Error == nil || mutationResponse.Error.Code != "unsupported_command" {
+		t.Fatalf("mutation response = %+v", mutationResponse)
 	}
 }
 
