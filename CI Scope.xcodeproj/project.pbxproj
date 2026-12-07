@@ -11,6 +11,7 @@
 		A1B2C3D4E5F60718293A4B02 /* ProjectConfigXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B01 /* ProjectConfigXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B04 /* GitHooksInstallerXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B03 /* GitHooksInstallerXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B06 /* SecurityEventsXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B05 /* SecurityEventsXCTest.swift */; };
+		7A0C5D1E2F30415263748597 /* ToastCenterXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0C5D1E2F30415263748596 /* ToastCenterXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B08 /* ProjectProtectionXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B07 /* ProjectProtectionXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B12 /* ProjectApprovalXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B22 /* AuditBatchTwoXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B21 /* AuditBatchTwoXCTest.swift */; };
@@ -35,6 +36,7 @@
 		A1B2C3D4E5F60718293A4B01 /* ProjectConfigXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectConfigXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B03 /* GitHooksInstallerXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHooksInstallerXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B05 /* SecurityEventsXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityEventsXCTest.swift; sourceTree = "<group>"; };
+		7A0C5D1E2F30415263748596 /* ToastCenterXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastCenterXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B07 /* ProjectProtectionXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectProtectionXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectApprovalXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B21 /* AuditBatchTwoXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuditBatchTwoXCTest.swift; sourceTree = "<group>"; };
@@ -73,6 +75,7 @@
 			children = (
 				A1B2C3D4E5F60718293A4B07 /* ProjectProtectionXCTest.swift */,
 				A1B2C3D4E5F60718293A4B05 /* SecurityEventsXCTest.swift */,
+				7A0C5D1E2F30415263748596 /* ToastCenterXCTest.swift */,
 				A1B2C3D4E5F60718293A4B31 /* TestEditRequestXCTest.swift */,
 				A1B2C3D4E5F60718293A4B03 /* GitHooksInstallerXCTest.swift */,
 				A1B2C3D4E5F60718293A4B01 /* ProjectConfigXCTest.swift */,
@@ -208,6 +211,7 @@
 			files = (
 				A1B2C3D4E5F60718293A4B08 /* ProjectProtectionXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B06 /* SecurityEventsXCTest.swift in Sources */,
+				7A0C5D1E2F30415263748597 /* ToastCenterXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B32 /* TestEditRequestXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B04 /* GitHooksInstallerXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B02 /* ProjectConfigXCTest.swift in Sources */,
