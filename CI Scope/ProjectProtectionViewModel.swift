@@ -20,6 +20,14 @@ final class ProjectProtectionViewModel: ObservableObject {
     var adminLogin: (String) async throws -> (user: String, password: String) = { reason in
         try await ServerAuthorizer.adminLogin(reason: reason)
     }
+    /// Turns on GitHub's "Automatically delete head branches" with the owner's gh login; the GitHub App cannot change repo settings.
+    var enableBranchAutoDelete: (String) async -> Bool = { repository in
+        guard repository.range(of: #"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil else { return false }
+        let result = await ShellClient.run(
+            "gh api -X PATCH repos/\(repository) -F delete_branch_on_merge=true --jq .delete_branch_on_merge",
+            timeout: 20, config: DashboardConfig())
+        return result.exitCode == 0 && result.output.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+    }
 
     private var repository = ""
 
@@ -89,6 +97,11 @@ final class ProjectProtectionViewModel: ObservableObject {
             let registered = try await self.client.register(repository: repository, admin: admin)
             self.config = registered
             self.cache[repository] = .some(registered)
+        }
+        guard let registered = cache[repository] ?? nil else { return }
+        if await !enableBranchAutoDelete(registered.repository) {
+            message =
+                "Registered, but gh could not turn on \"Automatically delete head branches\" for \(registered.repository). Turn it on in the repository's GitHub settings."
         }
     }
 
