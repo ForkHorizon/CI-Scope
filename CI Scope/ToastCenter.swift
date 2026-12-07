@@ -114,11 +114,16 @@ final class ToastCenter: ObservableObject {
     /// Sizes the window to exactly the visible cards so it never swallows clicks meant for what is underneath.
     private func layout() {
         guard let panel else { return }
-        guard !toasts.isEmpty, let screen = NSScreen.main else { panel.orderOut(nil); return }
+        guard !toasts.isEmpty, let screen = NSScreen.main else {
+            panel.orderOut(nil)
+            return
+        }
         let count = CGFloat(toasts.count)
         let height = count * Self.cardHeight + (count - 1) * Self.gap + 2 * Self.glow
         let area = screen.visibleFrame
-        let frame = NSRect(x: area.maxX - Self.width - Self.margin - Self.glow, y: area.maxY - Self.margin + Self.glow - height, width: Self.width + 2 * Self.glow, height: height)
+        let frame = NSRect(
+            x: area.maxX - Self.width - Self.margin - Self.glow, y: area.maxY - Self.margin + Self.glow - height,
+            width: Self.width + 2 * Self.glow, height: height)
         panel.setFrame(frame, display: true)
     }
 }

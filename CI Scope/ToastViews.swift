@@ -9,10 +9,11 @@ struct ToastStack: View {
         VStack(spacing: ToastCenter.gap) {
             ForEach(center.toasts) { toast in
                 ToastCard(toast: toast, center: center)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                        removal: .move(edge: .trailing).combined(with: .opacity)
-                    ))
+                    .transition(
+                        .asymmetric(
+                            insertion: .move(edge: .trailing).combined(with: .opacity),
+                            removal: .move(edge: .trailing).combined(with: .opacity)
+                        ))
             }
             Spacer(minLength: 0)
         }
@@ -64,7 +65,11 @@ private struct ToastCard: View {
             DragGesture(minimumDistance: 6)
                 .onChanged { drag = max(0, $0.translation.width) }
                 .onEnded { value in
-                    if value.translation.width > 70 { center.dismiss(toast.id) } else { withAnimation(.spring(duration: 0.3, bounce: 0.3)) { drag = 0 } }
+                    if value.translation.width > 70 {
+                        center.dismiss(toast.id)
+                    } else {
+                        withAnimation(.spring(duration: 0.3, bounce: 0.3)) { drag = 0 }
+                    }
                 }
         )
         .onHover { hovering = $0 }
@@ -92,9 +97,13 @@ private struct ToastCard: View {
     }
 
     private var close: some View {
-        Button { center.dismiss(toast.id) } label: {
-            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(NothingTheme.inkDim).frame(width: 22, height: 22)
-                .background(Color.white.opacity(0.08), in: Circle())
+        Button {
+            center.dismiss(toast.id)
+        } label: {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(NothingTheme.inkDim).frame(
+                width: 22, height: 22
+            )
+            .background(Color.white.opacity(0.08), in: Circle())
         }
         .buttonStyle(.plain)
         .padding(8)
@@ -145,7 +154,8 @@ private struct ToastGlyph: View {
             case .failed, .alert:
                 Circle().fill(NothingTheme.red).frame(width: 14, height: 14)
                 ripple(NothingTheme.red, period: 1.2)
-                Image(systemName: kind == .alert ? "exclamationmark" : "xmark").font(.system(size: 8, weight: .black)).foregroundStyle(.white)
+                Image(systemName: kind == .alert ? "exclamationmark" : "xmark").font(.system(size: 8, weight: .black)).foregroundStyle(
+                    .white)
             case .info:
                 Circle().fill(NothingTheme.ink).frame(width: 14, height: 14)
             }
