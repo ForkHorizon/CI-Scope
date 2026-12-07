@@ -69,6 +69,17 @@ func LookGatePath(name string) (string, error) {
 // gateKillGrace is how long a cancelled command gets before its output pipes are abandoned.
 const gateKillGrace = 5 * time.Second
 
+// gateStopGrace is how long a stopped command's group gets after SIGTERM before SIGKILL. The ci-gates CLI needs the
+// SIGTERM: it runs each check command in a session of its own, out of reach of this group, and kills those itself.
+const gateStopGrace = 3 * time.Second
+
+// stopGroup asks the process group led by pid to stop (SIGTERM) and kills whatever is left after gateStopGrace.
+func stopGroup(pid int) error {
+	err := syscall.Kill(-pid, syscall.SIGTERM)
+	time.AfterFunc(gateStopGrace, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+	return err
+}
+
 func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	if resolved, err := LookGatePath(name); err == nil {
 		name = resolved
@@ -78,7 +89,7 @@ func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte,
 	command.Env = gateEnvironment()
 	// Its own process group, so cancelling stops the children too (a test runner, a build, a stray sleep).
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
+	command.Cancel = func() error { return stopGroup(command.Process.Pid) }
 	command.WaitDelay = gateKillGrace
 	output := &activityWriter{report: func(raw string) {
 		if p := progressFrom(ctx); p != nil {

@@ -83,7 +83,7 @@ func guardDisk(dir string, command *exec.Cmd, stop <-chan struct{}) <-chan strin
 				return
 			case <-ticker.C:
 				if reason := diskOverrun(dir); reason != "" {
-					_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+					_ = stopGroup(command.Process.Pid)
 					result <- reason
 					return
 				}
