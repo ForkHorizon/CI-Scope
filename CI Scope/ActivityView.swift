@@ -120,6 +120,8 @@ struct ActivityView: View {
                 ProgressView(value: Double(min(gate.current ?? 0, total)), total: Double(total))
                     .progressViewStyle(.linear).tint(NothingTheme.amber).frame(width: 56)
                     .animation(.smooth(duration: 0.3), value: gate.current)
+                    // A new step or total is a new count: start a fresh bar instead of animating backwards.
+                    .id("\(gate.step ?? "")/\(total)")
             }
             if !gate.live.isEmpty {
                 Text(gate.live).foregroundStyle(NothingTheme.inkDim).lineLimit(1).truncationMode(.middle)
