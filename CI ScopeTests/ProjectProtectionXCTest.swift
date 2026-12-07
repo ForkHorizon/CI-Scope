@@ -20,6 +20,7 @@ final class ProjectProtectionXCTest: XCTestCase {
         model.client = ProjectConfigClient(session: URLSession(configuration: configuration))
         model.readToken = { "read-token" }
         model.adminLogin = { _ in (user: "owner", password: "pw") }
+        model.enableBranchAutoDelete = { _ in true }
         model.installer = GitHooksInstaller(
             gatesRoot: URL(fileURLWithPath: "/tmp/gates"), hooksDirectory: URL(fileURLWithPath: "/tmp/ci-hooks"),
             run: { command in
@@ -58,6 +59,20 @@ final class ProjectProtectionXCTest: XCTestCase {
         await model.register()
         XCTAssertEqual(model.config?.repository, "ForkHorizon/Example")
         XCTAssertEqual(reasons, ["register ForkHorizon/Example with CI Scope"])
+    }
+
+    func testRegisterTurnsOnBranchAutoDeleteAndSaysWhenItCannot() async {
+        StubURLProtocol.handler = { [reply] _ in (200, Data(reply.utf8)) }
+        let model = model()
+        var asked: [String] = []
+        model.enableBranchAutoDelete = { repository in
+            asked.append(repository)
+            return false
+        }
+        await model.register(repository: "ForkHorizon/Example")
+        XCTAssertEqual(asked, ["ForkHorizon/Example"])
+        XCTAssertEqual(model.config?.repository, "ForkHorizon/Example")
+        XCTAssertTrue(model.message?.contains("Automatically delete head branches") == true)
     }
 
     func testSaveSendsTheEditedConfigAndKeepsTheServerAnswer() async throws {
