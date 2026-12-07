@@ -54,6 +54,13 @@ struct ActivityView: View {
         .nothingTile(alarm: signal == NothingTheme.red && value > 0)
     }
 
+    /// Why a queued job has not started: the agent is busy with other checks, or it has not asked for new work yet.
+    private var waitingReason: String {
+        let running = count(["leased", "running"])
+        guard running > 0 else { return "Waiting for the agent to pick it up" }
+        return "Behind \(running) running check\(running == 1 ? "" : "s") on the agent"
+    }
+
     private var summary: String {
         if monitor.jobs.isEmpty { return "No tasks yet. A new pull request shows up here the moment it is queued." }
         return monitor.activeCount == 0 ? "Idle. Nothing is waiting." : "\(monitor.activeCount) in progress or waiting"
@@ -73,13 +80,16 @@ struct ActivityView: View {
             let attempt = (job.attempts > 1 ? " · attempt \(job.attempts)" : "") + (job.position.map { " · \($0)" } ?? "")
             if job.report == nil, job.isActive {
                 // A ticking timer since the task was queued, so a run that has gone on for ten minutes stands out.
-                Text("\(job.headSha.prefix(7))\(attempt) · \(Date(timeIntervalSince1970: Double(job.createdAt) / 1000), style: .timer)")
+                Text("\(job.headSha.prefix(7))\(attempt) · \(Date(timeIntervalSince1970: Double(job.timerStart) / 1000), style: .timer)")
                     .font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim).monospacedDigit()
             } else {
                 Text(
                     "\(job.headSha.prefix(7))\(attempt) · \(Date(timeIntervalSince1970: Double(job.updatedAt) / 1000).formatted(.relative(presentation: .named)))"
                 )
                 .font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim)
+            }
+            if job.status == "queued" {
+                Text(waitingReason).font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim)
             }
             if job.report == nil, job.isActive {
                 if let gates = job.progress, !gates.isEmpty {

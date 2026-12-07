@@ -33,6 +33,8 @@ struct GateJob: Decodable, Equatable, Identifiable {
     var attempts: Int
     var createdAt: Int
     var updatedAt: Int
+    /// When the agent took the job (ms); absent from older servers and before the first claim.
+    var leasedAt: Int?
     var report: Report?
     /// Every gate of a running job and what it is doing now; absent before the gates start and once the job is done.
     var progress: [Gate]?
@@ -51,6 +53,9 @@ struct GateJob: Decodable, Equatable, Identifiable {
         if a.isActive != b.isActive { return a.isActive }
         return a.isActive ? a.createdAt < b.createdAt : a.updatedAt > b.updatedAt
     }
+
+    /// Where the ticking timer starts: when the agent took the job, so time spent in the queue is not counted as running.
+    var timerStart: Int { status == "queued" ? createdAt : leasedAt ?? createdAt }
 
     /// Queued, leased or running: the agent still owes this one an answer.
     var isActive: Bool { ["queued", "leased", "running"].contains(status) }
