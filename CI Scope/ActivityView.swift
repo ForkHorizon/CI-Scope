@@ -116,6 +116,11 @@ struct ActivityView: View {
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(mark).foregroundStyle(tint).frame(width: 12)
             Text(gate.id).foregroundStyle(gate.state == "pending" ? NothingTheme.inkDim : NothingTheme.ink)
+            if gate.state == "running", let total = gate.total, total > 0 {
+                ProgressView(value: Double(min(gate.current ?? 0, total)), total: Double(total))
+                    .progressViewStyle(.linear).tint(NothingTheme.amber).frame(width: 56)
+                    .animation(.smooth(duration: 0.3), value: gate.current)
+            }
             if !gate.live.isEmpty {
                 Text(gate.live).foregroundStyle(NothingTheme.inkDim).lineLimit(1).truncationMode(.middle)
                     .contentTransition(.opacity).animation(.smooth(duration: 0.25), value: gate.live)
