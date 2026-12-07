@@ -3,13 +3,15 @@ package agent
 
 // LocalGateJob is one pull request the server wants checked on this device.
 type LocalGateJob struct {
-	ID          string `json:"id"`
-	Repository  string `json:"repository"`
-	PullRequest int    `json:"pullRequest"`
-	HeadSHA     string `json:"headSha"`
-	BaseSHA     string `json:"baseSha"`
-	HeadBranch  string `json:"headBranch"`
-	BaseBranch  string `json:"baseBranch"`
+	ID         string `json:"id"`
+	Repository string `json:"repository"`
+	// HeadRepository is where the pull request's branch lives; the server only queues ones equal to Repository.
+	HeadRepository string `json:"headRepository,omitempty"`
+	PullRequest    int    `json:"pullRequest"`
+	HeadSHA        string `json:"headSha"`
+	BaseSHA        string `json:"baseSha"`
+	HeadBranch     string `json:"headBranch"`
+	BaseBranch     string `json:"baseBranch"`
 	// ConfigVersion is the project config version fixed when the pull request was queued; zero when not set.
 	ConfigVersion int `json:"configVersion,omitempty"`
 }

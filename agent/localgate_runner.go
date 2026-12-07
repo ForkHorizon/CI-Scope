@@ -223,7 +223,7 @@ func (r *GateScriptRunner) checkout(ctx context.Context, job LocalGateJob) (stri
 	steps := [][]string{
 		{"fetch", "--quiet", "origin", job.BaseSHA, job.HeadSHA},
 		{"checkout", "--quiet", "--detach", "--force", job.HeadSHA},
-		{"clean", "-ffdxq"},
+		cleanArguments(job),
 	}
 	for _, step := range steps {
 		if out, err := r.run(ctx, dir, "git", step...); err != nil {
@@ -231,6 +231,24 @@ func (r *GateScriptRunner) checkout(ctx context.Context, job LocalGateJob) (stri
 		}
 	}
 	return dir, nil
+}
+
+// buildCaches are the dependency and build output folders kept between runs of one repository, so a check builds
+// incrementally instead of from scratch. Everything else untracked or ignored is still removed before every run.
+var buildCaches = []string{".build", "node_modules", ".gradle", "build", "target", ".venv"}
+
+// cleanArguments keeps the build caches only for a pull request from the repository itself: its branch was pushed by
+// someone with write access, who could change the build anyway. Any other head (never queued today) gets a full clean,
+// so it cannot plant a cache the next pull request would run.
+func cleanArguments(job LocalGateJob) []string {
+	arguments := []string{"clean", "-ffdxq"}
+	if job.HeadRepository == "" || !strings.EqualFold(job.HeadRepository, job.Repository) {
+		return arguments
+	}
+	for _, folder := range buildCaches {
+		arguments = append(arguments, "-e", folder)
+	}
+	return arguments
 }
 
 // report turns the CLI output (one verdict line, then a JSON line) into a server report.

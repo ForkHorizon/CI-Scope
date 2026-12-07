@@ -13,10 +13,17 @@ import (
 const (
 	localGateHeartbeatEvery = 20 * time.Second
 	localGateActivityGap    = 4 * time.Second
-	localGateIdleWait       = 10 * time.Second
-	localGateRetryWait      = 30 * time.Second
-	localGateCompleteWait   = 30 * time.Second
+	// An idle device asks this often, so a new pull request waits about a second for a free slot. An empty claim
+	// writes nothing on the server, so this costs one small request per loop.
+	localGateIdleWait = 2 * time.Second
+	// After an error the wait starts short (one dropped request is no reason to sit out half a minute) and doubles.
+	localGateRetryFirst   = 2 * time.Second
+	localGateRetryWait    = 30 * time.Second
+	localGateCompleteWait = 30 * time.Second
 )
+
+// gateLease names the lease a heartbeat extends.
+type gateLease struct{ jobID, leaseID string }
 
 type localGateServer interface {
 	Claim(ctx context.Context, leaseID string) (*LocalGateJob, error)
@@ -61,7 +68,7 @@ func (w *LocalGateWorker) RunOnce(ctx context.Context) (bool, error) {
 	progress := newJobProgress()
 	go func() {
 		defer close(heartbeatDone)
-		w.heartbeat(runCtx, stop, job.ID, leaseID, &cancelled, progress)
+		w.heartbeat(runCtx, stop, gateLease{job.ID, leaseID}, &cancelled, progress)
 	}()
 	report, runErr := w.Runner.Run(withProgress(runCtx, progress), *job)
 	stop()
@@ -84,7 +91,7 @@ func (w *LocalGateWorker) claim(ctx context.Context, leaseID string) (*LocalGate
 	return w.Server.Claim(ctx, leaseID)
 }
 
-func (w *LocalGateWorker) heartbeat(ctx context.Context, stop context.CancelFunc, jobID, leaseID string, cancelled *atomic.Bool, progress *jobProgress) {
+func (w *LocalGateWorker) heartbeat(ctx context.Context, stop context.CancelFunc, lease gateLease, cancelled *atomic.Bool, progress *jobProgress) {
 	ticker := time.NewTicker(w.HeartbeatEvery)
 	defer ticker.Stop()
 	var last time.Time
@@ -109,7 +116,7 @@ func (w *LocalGateWorker) heartbeat(ctx context.Context, stop context.CancelFunc
 			continue
 		}
 		activity, checks := progress.Snapshot()
-		cancel, err := w.Server.Heartbeat(ctx, requestID, jobID, leaseID, activity, checks)
+		cancel, err := w.Server.Heartbeat(ctx, requestID, lease.jobID, lease.leaseID, activity, checks)
 		if err == nil && cancel {
 			cancelled.Store(true)
 			stop()
@@ -142,16 +149,20 @@ func (w *LocalGateWorker) complete(ctx context.Context, jobID, leaseID string, r
 
 // Loop processes jobs until ctx ends, waiting when the queue is empty and backing off on errors.
 func (w *LocalGateWorker) Loop(ctx context.Context) {
+	retry := time.Duration(0)
 	for ctx.Err() == nil {
 		found, err := w.RunOnce(ctx)
 		wait := time.Duration(0)
 		switch {
 		case err != nil:
 			log.Printf("local gate worker: %v", err)
-			wait = localGateRetryWait
+			retry = nextRetryWait(retry)
+			wait = retry
 		case !found:
+			retry = 0
 			wait = localGateIdleWait
 		default:
+			retry = 0
 			log.Printf("local gate worker: finished a job")
 		}
 		select {
@@ -160,4 +171,12 @@ func (w *LocalGateWorker) Loop(ctx context.Context) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// nextRetryWait doubles the wait after each error in a row: 2 s, 4 s, ... up to localGateRetryWait.
+func nextRetryWait(previous time.Duration) time.Duration {
+	if previous <= 0 {
+		return localGateRetryFirst
+	}
+	return min(previous*2, localGateRetryWait)
 }
