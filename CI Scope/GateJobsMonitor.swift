@@ -56,6 +56,6 @@ final class GateJobsMonitor: ObservableObject {
         default:
             return
         }
-        ToastCenter.shared.post(Toast(kind: kind, title: title, detail: detail, destination: .activity))
+        ToastCenter.shared.post(Toast(kind: kind, title: title, detail: detail, destination: .activity, key: "job:\(job.repository)"))
     }
 }
