@@ -5,7 +5,6 @@ import SwiftUI
 @MainActor
 struct ContentView: View {
     @StateObject var projectStore = ProjectStore()
-    @StateObject var settingsStore = CIQueueSettingsStore()
     @StateObject var protection = ProjectProtectionViewModel()
     @StateObject var securityEvents = SecurityEventMonitor()
     @StateObject var inbox = ChangeRequestMonitor()
@@ -42,7 +41,6 @@ struct ContentView: View {
                 workspaceTab = tab
                 NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
             }
-            settingsStore.startV2Lifecycle()
             while !Task.isCancelled {
                 async let projects: Void = refreshProjects()
                 async let events: Void = securityEvents.refresh()
@@ -51,7 +49,6 @@ struct ContentView: View {
                 try? await Task.sleep(for: .seconds(10))
             }
         }
-        .onDisappear { settingsStore.stopV2Lifecycle() }
         .sheet(isPresented: $isAddingProject) {
             AddProjectSheet { input in
                 let project = try projectStore.addProject(from: input)
@@ -80,14 +77,15 @@ struct ContentView: View {
         case .alerts:
             AlertsView(events: securityEvents)
         case .settings:
-            SettingsView(store: settingsStore, v2Control: settingsStore.v2Control)
+            SettingsView()
         }
     }
 
     /// The sidebar mirrors the server's registered projects; a failed read keeps the list as it is.
     private func refreshProjects() async {
         guard let token = try? await ServerAuthorizer.configReadToken(),
-              let slugs = try? await ProjectConfigClient().listRepositories(readToken: token) else { return }
+            let slugs = try? await ProjectConfigClient().listRepositories(readToken: token)
+        else { return }
         projectStore.sync(with: slugs)
         await protection.prefetch(slugs)
     }
@@ -123,7 +121,10 @@ struct ContentView: View {
         switch workspaceTab {
         case .projects: projectStore.selectedProject?.repositorySlug ?? "No project selected"
         case .activity: gateJobs.activeCount == 0 ? "Idle" : "\(gateJobs.activeCount) in progress or waiting"
-        case .inbox: inbox.isStale ? "Out of date, couldn't refresh" : inbox.pending.isEmpty ? "No pending requests" : "\(inbox.pending.count) waiting for your decision"
+        case .inbox:
+            inbox.isStale
+                ? "Out of date, couldn't refresh"
+                : inbox.pending.isEmpty ? "No pending requests" : "\(inbox.pending.count) waiting for your decision"
         case .alerts: securityEvents.events.isEmpty ? "Nothing needs your attention" : "\(securityEvents.events.count) open"
         case .settings: "This Mac and the website"
         }

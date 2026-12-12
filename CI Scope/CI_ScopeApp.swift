@@ -15,10 +15,9 @@ struct CI_ScopeApp: App {
     }
 }
 
-/// The UI is not the owner of runner processes. Quitting only releases the
-/// UI's control lease; the Agent decides whether to drain and active jobs keep
-/// running. A crash or force-quit has the same safety property because no
-/// destructive cleanup is performed from the app lifecycle callback.
+/// The app does not own the agent: quitting it leaves the agent and any running
+/// gate jobs alone. A crash or force-quit is just as safe, because no cleanup is
+/// performed from the app lifecycle callback.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hard crashes (force-unwrap, trap) aren't catchable in-process — macOS's

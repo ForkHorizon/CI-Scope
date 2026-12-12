@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,23 +40,6 @@ func newSchedulerRequestError(response ServerResponseEnvelope, err error) error 
 	return &schedulerRequestError{err: err, retryAfterMs: retryAfterMs}
 }
 
-func newSchedulerSocketResponseError(response SocketResponseEnvelope) error {
-	if response.Outcome == "succeeded" {
-		return nil
-	}
-	retryAfterMs := uint64(0)
-	if response.RetryAfterMs != nil {
-		retryAfterMs = *response.RetryAfterMs
-	} else if response.Error != nil {
-		retryAfterMs = response.Error.RetryAfterMs
-	}
-	message := fmt.Sprintf("scheduler command outcome was %q", response.Outcome)
-	if response.Error != nil && response.Error.Code != "" {
-		message = fmt.Sprintf("scheduler command rejected: %s", response.Error.Code)
-	}
-	return &schedulerRequestError{err: errors.New(message), retryAfterMs: retryAfterMs}
-}
-
 func NewSchedulerServerClient(transport schedulerEnvelopeTransport, identity ServerMachineIdentity, fencing ServerFencingFields, revision uint64) (*SchedulerServerClient, error) {
 	if transport == nil {
 		return nil, errors.New("scheduler transport is required")
@@ -72,9 +57,6 @@ func (c *SchedulerServerClient) request(ctx context.Context, requestID, path str
 	c.mu.Lock()
 	fencing := c.fencing
 	revisionValue := c.revision
-	if source, ok := c.transport.(schedulerRevisionSource); ok && source.CurrentServerRevision() > 0 {
-		revisionValue = source.CurrentServerRevision()
-	}
 	if revisionValue > 0 {
 		revision := revisionValue
 		fencing.ExpectedServerRevision = &revision
@@ -114,4 +96,12 @@ func decodeSchedulerPayload(response ServerResponseEnvelope, target any) error {
 		return fmt.Errorf("decode scheduler response: %w", err)
 	}
 	return nil
+}
+
+func newSchedulerRequestID(prefix string) (string, error) {
+	bytes := make([]byte, 12)
+	if _, err := rand.Read(bytes); err != nil {
+		return "", err
+	}
+	return prefix + "." + hex.EncodeToString(bytes), nil
 }

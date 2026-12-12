@@ -3,8 +3,9 @@
 The runnable Agent command is `go run ./cmd/ci-scope-agent` from this directory.
 It fails closed unless all required staging configuration is present, acquires
 the local owner lock, optionally consumes a one-time enrollment token, opens a
-fenced server session, starts the `0600` Unix socket, sends heartbeats, and
-closes the session on SIGTERM/SIGINT.
+fenced server session, runs the local gate worker (when `CI_SCOPE_GATES_ROOT`,
+`CI_SCOPE_GATES_SHA` and `CI_SCOPE_GATE_WORKSPACE` are set), sends heartbeats,
+and closes the session on SIGTERM/SIGINT. It never launches a GitHub runner.
 
 Required environment:
 
@@ -17,7 +18,6 @@ CI_SCOPE_BOOT_ID=<current-boot-id>
 CI_SCOPE_AGENT_INSTANCE_ID=<unique-agent-instance>
 CI_SCOPE_CREDENTIAL_ID=<enrolled-credential-id>
 CI_SCOPE_SESSION_REQUEST_ID=<unique-open-request-id>
-CI_SCOPE_SOCKET_PATH=/var/run/ci-scope/agent.sock
 CI_SCOPE_STATE_ROOT=/var/lib/ci-scope
 ```
 
@@ -63,18 +63,3 @@ Once a signed watchdog binary and renderer exist, validate the rendered plist
 with `watchdog/launchd/validate-watchdog-plist.sh <watchdog-path> <plist>`
 before loading it; the guard rejects missing binaries and unresolved template
 placeholders.
-
-When a live session is open, the Agent atomically publishes
-`$CI_SCOPE_STATE_ROOT/agent-session.json` with mode `0600`. It contains only
-machine/session/fencing/socket identifiers, so the Swift app can discover the
-current session without copying values into UserDefaults. The socket remains
-the authority and rejects stale or forged envelopes.
-
-With an explicit runner executable, workspace root, and runner script
-(`CI_SCOPE_RUNNER_SCRIPT`), the Agent performs fenced JIT
-prepare/start/observe/stop/release. The script must be an executable,
-non-symlink path inside the configured workspace root; this is important when
-multiple runner installations share a parent directory. It remains
-fail-closed when any runner path is missing or invalid. Production GitHub JIT
-is intentionally kept disabled until a real canary runner is installed and
-rollback evidence is complete.

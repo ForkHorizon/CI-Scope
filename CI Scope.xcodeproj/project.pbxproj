@@ -16,7 +16,6 @@
 		A1B2C3D4E5F60718293A4B08 /* ProjectProtectionXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B07 /* ProjectProtectionXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B12 /* ProjectApprovalXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B22 /* AuditBatchTwoXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B21 /* AuditBatchTwoXCTest.swift */; };
-		ADD25A823A8144A38444AE1A /* V2ClientXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42D670256517441C9CC91511 /* V2ClientXCTest.swift */; };
 		D1A1D0C2B3F44E5A8C7D6E01 /* ShellClientOutputXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A1D0C2B3F44E5A8C7D6E02 /* ShellClientOutputXCTest.swift */; };
 /* End PBXBuildFile section */
 
@@ -32,7 +31,6 @@
 
 /* Begin PBXFileReference section */
 		A1B2C3D4E5F60718293A4B31 /* TestEditRequestXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestEditRequestXCTest.swift; sourceTree = "<group>"; };
-		42D670256517441C9CC91511 /* V2ClientXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V2ClientXCTest.swift; sourceTree = "<group>"; };
 		8EE0192E2FC70D83008B01AC /* CI Scope.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "CI Scope.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D4E5F60718293A4B01 /* ProjectConfigXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectConfigXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B03 /* GitHooksInstallerXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHooksInstallerXCTest.swift; sourceTree = "<group>"; };
@@ -84,7 +82,6 @@
 				A1B2C3D4E5F60718293A4B01 /* ProjectConfigXCTest.swift */,
 				A1B2C3D4E5F60718293A4B21 /* AuditBatchTwoXCTest.swift */,
 				A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */,
-				42D670256517441C9CC91511 /* V2ClientXCTest.swift */,
 				D1A1D0C2B3F44E5A8C7D6E02 /* ShellClientOutputXCTest.swift */,
 			);
 			path = "CI ScopeTests";
@@ -221,7 +218,6 @@
 				A1B2C3D4E5F60718293A4B02 /* ProjectConfigXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B22 /* AuditBatchTwoXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B12 /* ProjectApprovalXCTest.swift in Sources */,
-				ADD25A823A8144A38444AE1A /* V2ClientXCTest.swift in Sources */,
 				D1A1D0C2B3F44E5A8C7D6E01 /* ShellClientOutputXCTest.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

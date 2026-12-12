@@ -19,17 +19,17 @@ func parseBootstrapIdentity(getenv func(string) string) (BootstrapConfig, error)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
 		return BootstrapConfig{}, errors.New("CI_SCOPE_CONTROL_PLANE_URL must be an absolute HTTPS URL")
 	}
-	values := make([]string, 7)
+	values := make([]string, 6)
 	for index, key := range []string{
 		"CI_SCOPE_MACHINE_ID", "CI_SCOPE_BOOT_ID", "CI_SCOPE_AGENT_INSTANCE_ID",
-		"CI_SCOPE_CREDENTIAL_ID", "CI_SCOPE_SESSION_REQUEST_ID", "CI_SCOPE_SOCKET_PATH", "CI_SCOPE_STATE_ROOT",
+		"CI_SCOPE_CREDENTIAL_ID", "CI_SCOPE_SESSION_REQUEST_ID", "CI_SCOPE_STATE_ROOT",
 	} {
 		values[index], err = get(key)
 		if err != nil {
 			return BootstrapConfig{}, err
 		}
 	}
-	if err := validateBootstrapPaths(values[5], values[6]); err != nil {
+	if err := validateBootstrapPaths(values[5]); err != nil {
 		return BootstrapConfig{}, err
 	}
 	return BootstrapConfig{
@@ -39,8 +39,7 @@ func parseBootstrapIdentity(getenv func(string) string) (BootstrapConfig, error)
 		AgentInstanceID:   values[2],
 		CredentialID:      values[3],
 		SessionRequestID:  values[4],
-		SocketPath:        values[5],
-		StateRoot:         values[6],
+		StateRoot:         values[5],
 		HeartbeatInterval: 15 * time.Second,
 		HTTPTimeout:       10 * time.Second,
 	}, nil
