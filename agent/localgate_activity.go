@@ -15,6 +15,8 @@ const (
 	// The server's request protocol rejects any string longer than 256 characters.
 	localGateMaxActivity = 200
 	localGateMaxProgress = 32
+	// A count a test printed is believed up to this; the server takes safe integers only.
+	localGateMaxCount = 1_000_000_000
 )
 
 // CheckProgress is one gate of a running job: waiting, running (with what it is doing now), or finished.
@@ -24,6 +26,7 @@ type CheckProgress struct {
 	Step    string `json:"step,omitempty"`
 	Current int    `json:"current,omitempty"`
 	Total   int    `json:"total,omitempty"`
+	Approx  bool   `json:"approx,omitempty"` // part of Total is remembered, not listed by the test runner
 	Detail  string `json:"detail,omitempty"`
 }
 
@@ -35,6 +38,7 @@ type gateEvent struct {
 	Step    string   `json:"step"`
 	Current int      `json:"current"`
 	Total   int      `json:"total"`
+	Approx  bool     `json:"approx"`
 	Detail  string   `json:"detail"`
 }
 
@@ -111,7 +115,9 @@ func (p *jobProgress) apply(event gateEvent) {
 	p.checks[index] = CheckProgress{ID: id, State: clip(state, 16)}
 	if state == "running" {
 		p.checks[index].Step, p.checks[index].Detail = clip(event.Step, 64), clip(event.Detail, 160)
-		p.checks[index].Current, p.checks[index].Total = max(event.Current, 0), max(event.Total, 0)
+		p.checks[index].Current = min(max(event.Current, 0), localGateMaxCount)
+		p.checks[index].Total = min(max(event.Total, 0), localGateMaxCount)
+		p.checks[index].Approx = event.Approx && p.checks[index].Total > 0
 	}
 }
 
@@ -137,7 +143,11 @@ func describeCheck(check CheckProgress) string {
 		text += ": " + check.Detail
 	}
 	if check.Total > 0 {
-		text += fmt.Sprintf(" (%d/%d)", check.Current, check.Total)
+		about := ""
+		if check.Approx {
+			about = "≈"
+		}
+		text += fmt.Sprintf(" (%d/%s%d)", check.Current, about, check.Total)
 	}
 	return text
 }
