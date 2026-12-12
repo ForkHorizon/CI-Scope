@@ -63,13 +63,15 @@ func (c *ReleaseClient) Token(ctx context.Context, jobID, leaseID string) (strin
 	if err != nil {
 		return "", err
 	}
+	// The token arrives in parts: one protocol string holds at most 256 characters.
 	var result struct {
-		Token string `json:"token"`
+		Token     string   `json:"token"`
+		TokenMore []string `json:"tokenMore"`
 	}
 	if err := decodeSchedulerPayload(response, &result); err != nil || result.Token == "" {
 		return "", errors.New("the server gave no release token")
 	}
-	return result.Token, nil
+	return result.Token + strings.Join(result.TokenMore, ""), nil
 }
 
 func (c *ReleaseClient) Complete(ctx context.Context, jobID, leaseID, status, summary string) error {
