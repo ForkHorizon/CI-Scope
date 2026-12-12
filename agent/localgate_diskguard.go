@@ -4,6 +4,8 @@ package agent
 import (
 	"fmt"
 	"io/fs"
+	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -19,14 +21,24 @@ var (
 	diskGuardInterval       = 5 * time.Second
 )
 
-// diskOverrun says why a command must stop, or "" while it is within limits.
-func diskOverrun(dir string) string {
-	if used, biggest := directoryBytes(dir); used > maxWorkspaceBytes {
-		return fmt.Sprintf("the checkout grew to %d GB (limit %d GB), largest file %s: a test or build is writing without bound",
+// diskOverrun says why a command must stop, or "" while it is within limits. dirs are the checkout and the command's
+// own temporary folder, counted together against one limit.
+func diskOverrun(dirs ...string) string {
+	var used, largest int64
+	var biggest string
+	for _, dir := range dirs {
+		bytes, file, size := directoryUsage(dir)
+		used += bytes
+		if size > largest {
+			largest, biggest = size, file
+		}
+	}
+	if used > maxWorkspaceBytes {
+		return fmt.Sprintf("the checkout and its temp folder grew to %d GB (limit %d GB), largest file %s: a test or build is writing without bound",
 			used>>30, maxWorkspaceBytes>>30, biggest)
 	}
 	var stat syscall.Statfs_t
-	if syscall.Statfs(dir, &stat) == nil {
+	if syscall.Statfs(dirs[0], &stat) == nil {
 		if free := int64(stat.Bavail) * int64(stat.Bsize); free < minFreeBytes {
 			return fmt.Sprintf("only %d MB of disk is left (minimum %d MB)", free>>20, minFreeBytes>>20)
 		}
@@ -37,6 +49,11 @@ func diskOverrun(dir string) string {
 // directoryBytes is the space the files under dir really take (allocated blocks, so a sparse file counts only what
 // it has written and a hard link counts once), plus the name of the largest file for the error message.
 func directoryBytes(dir string) (int64, string) {
+	total, biggest, _ := directoryUsage(dir)
+	return total, biggest
+}
+
+func directoryUsage(dir string) (int64, string, int64) {
 	var total, largest int64
 	var biggest string
 	type fileID struct{ dev, ino uint64 }
@@ -66,12 +83,12 @@ func directoryBytes(dir string) (int64, string) {
 		}
 		return nil
 	})
-	return total, biggest
+	return total, biggest, largest
 }
 
-// guardDisk watches dir while command runs and kills its process group on an overrun. It returns the reason (or "")
+// guardDisk watches dirs while command runs and kills its process group on an overrun. It returns the reason (or "")
 // once stop is closed.
-func guardDisk(dir string, command *exec.Cmd, stop <-chan struct{}) <-chan string {
+func guardDisk(command *exec.Cmd, stop <-chan struct{}, dirs ...string) <-chan string {
 	result := make(chan string, 1)
 	go func() {
 		ticker := time.NewTicker(diskGuardInterval)
@@ -82,7 +99,7 @@ func guardDisk(dir string, command *exec.Cmd, stop <-chan struct{}) <-chan strin
 				result <- ""
 				return
 			case <-ticker.C:
-				if reason := diskOverrun(dir); reason != "" {
+				if reason := diskOverrun(dirs...); reason != "" {
 					_ = stopGroup(command.Process.Pid)
 					result <- reason
 					return
@@ -91,4 +108,32 @@ func guardDisk(dir string, command *exec.Cmd, stop <-chan struct{}) <-chan strin
 		}
 	}()
 	return result
+}
+
+// jobTempPrefix names the per-command temporary folders, so a later agent start can find what a crash left behind.
+const jobTempPrefix = "ci-scope-job-"
+
+// removeTree deletes dir even where a tool left it read-only (the Go module cache, for one, is 0444).
+func removeTree(dir string) {
+	if os.RemoveAll(dir) == nil {
+		return
+	}
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+		return nil
+	})
+	if err := os.RemoveAll(dir); err != nil {
+		log.Printf("could not remove %s: %v", dir, err)
+	}
+}
+
+// SweepJobTemp removes the temporary folders of commands that were running when the agent last stopped. Only one
+// agent runs at a time (owner.lock), so at start none of them belongs to a live command.
+func SweepJobTemp() {
+	stale, _ := filepath.Glob(filepath.Join(os.TempDir(), jobTempPrefix+"*"))
+	for _, dir := range stale {
+		removeTree(dir)
+	}
 }
