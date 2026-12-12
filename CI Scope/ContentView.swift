@@ -84,7 +84,8 @@ struct ContentView: View {
     /// The sidebar mirrors the server's registered projects; a failed read keeps the list as it is.
     private func refreshProjects() async {
         guard let token = try? await ServerAuthorizer.configReadToken(),
-              let slugs = try? await ProjectConfigClient().listRepositories(readToken: token) else { return }
+            let slugs = try? await ProjectConfigClient().listRepositories(readToken: token)
+        else { return }
         projectStore.sync(with: slugs)
         await protection.prefetch(slugs)
     }
@@ -120,7 +121,10 @@ struct ContentView: View {
         switch workspaceTab {
         case .projects: projectStore.selectedProject?.repositorySlug ?? "No project selected"
         case .activity: gateJobs.activeCount == 0 ? "Idle" : "\(gateJobs.activeCount) in progress or waiting"
-        case .inbox: inbox.isStale ? "Out of date, couldn't refresh" : inbox.pending.isEmpty ? "No pending requests" : "\(inbox.pending.count) waiting for your decision"
+        case .inbox:
+            inbox.isStale
+                ? "Out of date, couldn't refresh"
+                : inbox.pending.isEmpty ? "No pending requests" : "\(inbox.pending.count) waiting for your decision"
         case .alerts: securityEvents.events.isEmpty ? "Nothing needs your attention" : "\(securityEvents.events.count) open"
         case .settings: "This Mac and the website"
         }

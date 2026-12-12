@@ -40,10 +40,14 @@ struct SettingsView: View {
             SettingsRow(title: "Preview", hint: "Shows a card with the current settings") {
                 HStack(spacing: 8) {
                     Button("Check passed") {
-                        ToastCenter.shared.post(Toast(kind: .passed, title: "ForkHorizon/CI-Scope #184", detail: "All checks passed · 3f9a1c2"), preview: true)
+                        ToastCenter.shared.post(
+                            Toast(kind: .passed, title: "ForkHorizon/CI-Scope #184", detail: "All checks passed · 3f9a1c2"), preview: true)
                     }.buttonStyle(.pill)
                     Button("Alert") {
-                        ToastCenter.shared.post(Toast(kind: .alert, title: "Protected files changed", detail: "ForkHorizon/CI-Scope · .github/workflows", destination: .alerts), preview: true)
+                        ToastCenter.shared.post(
+                            Toast(
+                                kind: .alert, title: "Protected files changed", detail: "ForkHorizon/CI-Scope · .github/workflows",
+                                destination: .alerts), preview: true)
                     }.buttonStyle(.pillDanger)
                 }
             }
@@ -53,7 +57,8 @@ struct SettingsView: View {
     private func seconds(_ value: Binding<Double>, range: ClosedRange<Double>, step: Double, digits: Int) -> some View {
         HStack(spacing: 12) {
             Slider(value: value, in: range, step: step).frame(maxWidth: 180).pointerStyle(.link)
-            Text(String(format: "%.\(digits)f s", value.wrappedValue)).font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim).frame(width: 52, alignment: .trailing)
+            Text(String(format: "%.\(digits)f s", value.wrappedValue)).font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim).frame(
+                width: 52, alignment: .trailing)
         }
     }
 
