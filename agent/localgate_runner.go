@@ -84,9 +84,16 @@ func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte,
 	if resolved, err := LookGatePath(name); err == nil {
 		name = resolved
 	}
+	// Every command gets a temporary folder of its own, removed when it ends: tests that never delete their temp
+	// files (a whole SQLite database per test file, once) would otherwise fill the shared temp folder for good.
+	temp, err := os.MkdirTemp("", jobTempPrefix)
+	if err != nil {
+		return nil, err
+	}
+	defer removeTree(temp)
 	command := exec.CommandContext(ctx, name, args...)
 	command.Dir = dir
-	command.Env = gateEnvironment()
+	command.Env = append(gateEnvironment(), "TMPDIR="+temp+"/")
 	// Its own process group, so cancelling stops the children too (a test runner, a build, a stray sleep).
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error { return stopGroup(command.Process.Pid) }
@@ -101,8 +108,8 @@ func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte,
 		return output.Bytes(), err
 	}
 	stop := make(chan struct{})
-	overrun := guardDisk(dir, command, stop)
-	err := command.Wait()
+	overrun := guardDisk(command, stop, dir, temp)
+	err = command.Wait()
 	close(stop)
 	if reason := <-overrun; reason != "" {
 		cleanCheckout(dir)
@@ -231,10 +238,16 @@ func (r *GateScriptRunner) checkout(ctx context.Context, job LocalGateJob) (stri
 			return "", &environmentError{"clone failed: " + clip(string(out), 300)}
 		}
 	}
+	clean := cleanArguments(job)
+	// Kept build caches (a cargo target/ only ever grows) must not reach the disk guard's limit and get a healthy job
+	// killed: past half of it they are dropped and this run builds from scratch.
+	if used, _ := directoryBytes(dir); used > maxWorkspaceBytes/2 {
+		clean = []string{"clean", "-ffdxq"}
+	}
 	steps := [][]string{
 		{"fetch", "--quiet", "origin", job.BaseSHA, job.HeadSHA},
 		{"checkout", "--quiet", "--detach", "--force", job.HeadSHA},
-		cleanArguments(job),
+		clean,
 	}
 	for _, step := range steps {
 		if out, err := r.run(ctx, dir, "git", step...); err != nil {

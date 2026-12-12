@@ -43,6 +43,7 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	if err != nil {
 		return nil, err
 	}
+	agent.SweepJobTemp()
 	// One runner for all loops: it holds the locks that keep parallel jobs off each other's checkouts.
 	worker := agent.NewLocalGateWorker(client, agent.NewGateScriptRunner(workspace, root, sha))
 	worker.Capabilities = detectCapabilities(lookPathOnSystem)
