@@ -208,7 +208,6 @@ struct V2AgentLaunchManager {
         credentialID: String,
         enrolled: [String: String]
     ) -> String {
-        let socketPath = stateRootURL.appendingPathComponent("agent.sock").path
         let bootID = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
         let env: [(String, String)] = [
             ("CI_SCOPE_CONTROL_PLANE_URL", controlPlaneURL),
@@ -218,7 +217,6 @@ struct V2AgentLaunchManager {
             ("CI_SCOPE_CREDENTIAL_ID", credentialID),
             ("CI_SCOPE_POOL_IDENTITY", "forkhorizon-production"),
             ("CI_SCOPE_SESSION_REQUEST_ID", UUID().uuidString.lowercased()),
-            ("CI_SCOPE_SOCKET_PATH", socketPath),
             ("CI_SCOPE_STATE_ROOT", stateRootURL.path),
             ("CI_SCOPE_LOG_DIR", logDirURL.path),
             ("CI_SCOPE_KEYCHAIN_SERVICE", "com.forkhorizon.ci-scope.agent"),

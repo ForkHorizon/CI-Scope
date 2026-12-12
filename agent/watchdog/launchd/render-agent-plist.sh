@@ -16,24 +16,10 @@ output_path=${5:-"$HOME/Library/LaunchAgents/com.forkhorizon.ci-scope.agent.plis
 keychain_service=${CI_SCOPE_KEYCHAIN_SERVICE:-com.forkhorizon.ci-scope.agent}
 shadow_account=${CI_SCOPE_V2_SHADOW_TOKEN_KEYCHAIN_ACCOUNT:-shadow-token}
 pool_identity=${CI_SCOPE_POOL_IDENTITY:-forkhorizon-production}
-runner_executable=${CI_SCOPE_RUNNER_EXECUTABLE:-}
-runner_workspace_root=${CI_SCOPE_RUNNER_WORKSPACE_ROOT:-}
-runner_script=${CI_SCOPE_RUNNER_SCRIPT:-}
-runner_temp_root=${CI_SCOPE_RUNNER_TEMP_ROOT:-}
 state_root=${CI_SCOPE_STATE_ROOT:-"$HOME/Library/Application Support/CI-Scope"}
-socket_path=${CI_SCOPE_SOCKET_PATH:-"$state_root/agent.sock"}
 log_dir=${CI_SCOPE_LOG_DIR:-"$HOME/Library/Logs/CI-Scope"}
 
-if [ -n "$runner_executable" ] || [ -n "$runner_workspace_root" ]; then
-	[ -n "$runner_executable" ] && [ -n "$runner_workspace_root" ] && [ -n "$runner_script" ] || {
-		echo "runner executable, workspace root, and runner script must be configured together" >&2
-		exit 1
-	}
-	[ -x "$runner_executable" ] || { echo "runner executable is missing or not executable: $runner_executable" >&2; exit 1; }
-	[ -x "$runner_script" ] || { echo "runner script is missing or not executable: $runner_script" >&2; exit 1; }
-fi
-
-for value in "$agent_path" "$control_plane_url" "$machine_id" "$credential_id" "$keychain_service" "$shadow_account" "$pool_identity" "$runner_executable" "$runner_workspace_root" "$runner_script" "$runner_temp_root" "$state_root" "$socket_path" "$log_dir"; do
+for value in "$agent_path" "$control_plane_url" "$machine_id" "$credential_id" "$keychain_service" "$shadow_account" "$pool_identity" "$state_root" "$log_dir"; do
   case "$value" in
     *'&'*|*'<'*|*'>'*|*'"'*)
       echo "launchd value contains XML metacharacters" >&2
@@ -64,14 +50,9 @@ sed \
   -e "s|{{CREDENTIAL_ID}}|$(escape_sed "$credential_id")|g" \
   -e "s|{{POOL_IDENTITY}}|$(escape_sed "$pool_identity")|g" \
   -e "s|{{SESSION_REQUEST_ID}}|$(escape_sed "$session_request_id")|g" \
-  -e "s|{{SOCKET_PATH}}|$(escape_sed "$socket_path")|g" \
   -e "s|{{STATE_ROOT}}|$(escape_sed "$state_root")|g" \
   -e "s|{{KEYCHAIN_SERVICE}}|$(escape_sed "$keychain_service")|g" \
   -e "s|{{SHADOW_ACCOUNT}}|$(escape_sed "$shadow_account")|g" \
-  -e "s|{{RUNNER_EXECUTABLE}}|$(escape_sed "$runner_executable")|g" \
-  -e "s|{{RUNNER_WORKSPACE_ROOT}}|$(escape_sed "$runner_workspace_root")|g" \
-  -e "s|{{RUNNER_SCRIPT}}|$(escape_sed "$runner_script")|g" \
-  -e "s|{{RUNNER_TEMP_ROOT}}|$(escape_sed "$runner_temp_root")|g" \
   -e "s|{{LOG_DIR}}|$(escape_sed "$log_dir")|g" \
   "$(dirname "$0")/com.forkhorizon.ci-scope.agent.plist.tmpl" > "$rendered"
 

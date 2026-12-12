@@ -5,7 +5,6 @@ import SwiftUI
 @MainActor
 struct ContentView: View {
     @StateObject var projectStore = ProjectStore()
-    @StateObject var settingsStore = CIQueueSettingsStore()
     @StateObject var protection = ProjectProtectionViewModel()
     @StateObject var securityEvents = SecurityEventMonitor()
     @StateObject var inbox = ChangeRequestMonitor()
@@ -42,7 +41,6 @@ struct ContentView: View {
                 workspaceTab = tab
                 NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
             }
-            settingsStore.startV2Lifecycle()
             while !Task.isCancelled {
                 async let projects: Void = refreshProjects()
                 async let events: Void = securityEvents.refresh()
@@ -51,7 +49,6 @@ struct ContentView: View {
                 try? await Task.sleep(for: .seconds(10))
             }
         }
-        .onDisappear { settingsStore.stopV2Lifecycle() }
         .sheet(isPresented: $isAddingProject) {
             AddProjectSheet { input in
                 let project = try projectStore.addProject(from: input)
@@ -80,7 +77,7 @@ struct ContentView: View {
         case .alerts:
             AlertsView(events: securityEvents)
         case .settings:
-            SettingsView(store: settingsStore, v2Control: settingsStore.v2Control)
+            SettingsView()
         }
     }
 

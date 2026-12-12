@@ -41,6 +41,11 @@ func (c *HTTPControlPlane) Do(ctx context.Context, path string, request ServerRe
 	return c.DoWithHeaders(ctx, path, request, HTTPControlPlaneRequestHeaders{})
 }
 
+// DoServerRequest lets the signed server client send through this control plane.
+func (c *HTTPControlPlane) DoServerRequest(ctx context.Context, path string, request ServerRequestEnvelope) (ServerResponseEnvelope, error) {
+	return c.Do(ctx, path, request)
+}
+
 func (c *HTTPControlPlane) DoWithHeaders(ctx context.Context, path string, request ServerRequestEnvelope, extra HTTPControlPlaneRequestHeaders) (ServerResponseEnvelope, error) {
 	if c == nil || c.baseURL == nil || !strings.HasPrefix(path, "/") {
 		return ServerResponseEnvelope{}, errors.New("invalid control-plane client or path")

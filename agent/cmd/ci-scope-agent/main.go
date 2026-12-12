@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -40,15 +39,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
-
-	runtime, scheduler, cleanup, err := initRuntime(rootContext, config, plane, info, ownerLease)
+	server, err := agent.NewSchedulerServerClient(plane, info.Identity, info.Fencing, info.Revision)
 	if err != nil {
 		_, _ = lifecycle.Close(context.Background())
 		return err
 	}
-	defer cleanup()
-
-	return runLoop(rootContext, config, runtime, lifecycle, scheduler)
+	stopGates, err := startLocalGateWorker(rootContext, server)
+	if err != nil {
+		_, _ = lifecycle.Close(context.Background())
+		return err
+	}
+	return runLoop(rootContext, config, lifecycle, stopGates)
 }
 
 func initBootstrap() (agent.BootstrapConfig, *agent.OwnerLease, error) {
@@ -106,128 +107,50 @@ func enrollDevice(ctx context.Context, plane *agent.HTTPControlPlane, config age
 	return err
 }
 
-func initRuntime(ctx context.Context, config agent.BootstrapConfig, plane *agent.HTTPControlPlane, info agent.SessionInfo, ownerLease *agent.OwnerLease) (*agent.UnixSocketRuntime, *agent.HeadlessScheduler, func(), error) {
-	controller, err := agent.NewConfiguredRunnerProcessController(agent.MacOSRunnerProcessControllerConfig{
-		Executable: config.RunnerExecutable, WorkspaceRoot: config.RunnerWorkspaceRoot, RunnerScript: config.RunnerScript, TempRoot: config.RunnerTempRoot,
-		Environment: agent.DefaultRunnerEnvironment(),
-	})
-	if err != nil {
-		return nil, nil, nil, err
+const gateStopGrace = 5 * time.Second
+
+// stopWithin runs stop and returns when it finishes or after limit, whichever comes first.
+func stopWithin(stop func(), limit time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		log.Printf("local gate worker still stopping after %s; closing the session anyway", limit)
 	}
-	runtime, err := agent.NewUnixSocketRuntime(agent.UnixSocketConfig{
-		Path: config.SocketPath, LocalEpoch: ownerLease.Token().LocalEpoch, ServerSessionEpoch: info.Fencing.SessionEpoch,
-		Identity: info.Identity, FencingToken: info.Fencing.FenceToken, InitialState: agent.StateReady,
-		ProcessAlive: true, SchedulerHealthy: true, ServerConnected: true,
-		ControlPlane:      plane,
-		ProcessController: controller,
-	})
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if err := runtime.Start(ctx); err != nil {
-		return nil, nil, nil, err
-	}
-	if err := runtime.AcquireSchedulerLease(); err != nil {
-		_ = runtime.Close()
-		return nil, nil, nil, fmt.Errorf("acquire scheduler lease: %w", err)
-	}
-	if err := agent.WriteSessionDescriptor(config.StateRoot, agent.SessionDescriptor{
-		MachineID: config.MachineID, BootID: config.BootID, AgentInstanceID: config.AgentInstanceID,
-		SessionID: info.Identity.SessionID, SessionEpoch: info.Fencing.SessionEpoch,
-		LocalOwnerEpoch: ownerLease.Token().LocalEpoch, FencingToken: info.Fencing.FenceToken,
-		SocketPath: config.SocketPath,
-	}); err != nil {
-		_ = runtime.Close()
-		return nil, nil, nil, err
-	}
-	scheduler, cleanupScheduler, err := initScheduler(ctx, config, runtime, info)
-	if err != nil {
-		_ = agent.RemoveSessionDescriptor(config.StateRoot)
-		_ = runtime.Close()
-		return nil, nil, nil, err
-	}
-	cleanup := func() {
-		cleanupScheduler()
-		_ = agent.RemoveSessionDescriptor(config.StateRoot)
-		_ = runtime.Close()
-	}
-	return runtime, scheduler, cleanup, nil
 }
 
-func initScheduler(ctx context.Context, config agent.BootstrapConfig, runtime *agent.UnixSocketRuntime, info agent.SessionInfo) (*agent.HeadlessScheduler, func(), error) {
-	store, err := agent.OpenSQLiteStore(filepath.Join(config.StateRoot, "agent.sqlite"))
-	if err != nil {
-		return nil, nil, err
+// shutdown stops the gate worker first, so a report already in flight (or a server-cancel report) is sent while
+// the session is open, then closes the session. The wait is capped so launchd's 20 s exit timeout leaves room for Close.
+func shutdown(stopGates func(), limit time.Duration, closeSession func() error) error {
+	stopWithin(stopGates, limit)
+	if err := closeSession(); err != nil && !errors.Is(err, context.Canceled) {
+		return err
 	}
-	schedulerServer, err := agent.NewSchedulerServerClient(runtime, info.Identity, info.Fencing, info.Revision)
-	if err != nil {
-		_ = store.Close()
-		return nil, nil, err
-	}
-	scheduler, err := agent.NewHeadlessScheduler(agent.HeadlessSchedulerConfig{
-		Runtime: runtime, Store: store, Server: schedulerServer, PoolIdentity: config.PoolIdentity,
-		RunnerExecutable: config.RunnerExecutable, RunnerWorkspace: config.RunnerWorkspaceRoot,
-		PollInterval: config.HeartbeatInterval,
-	})
-	if err != nil {
-		_ = store.Close()
-		return nil, nil, err
-	}
-	scheduler.Start(ctx)
-	stopGates, err := startLocalGateWorker(ctx, schedulerServer)
-	if err != nil {
-		scheduler.Close()
-		_ = store.Close()
-		return nil, nil, err
-	}
-	cleanup := func() {
-		stopGates()
-		scheduler.Close()
-		_ = store.Close()
-	}
-	return scheduler, cleanup, nil
+	return nil
 }
 
-func runLoop(ctx context.Context, config agent.BootstrapConfig, runtime *agent.UnixSocketRuntime, lifecycle *agent.SessionLifecycle, scheduler *agent.HeadlessScheduler) error {
+func runLoop(ctx context.Context, config agent.BootstrapConfig, lifecycle *agent.SessionLifecycle, stopGates func()) error {
 	ticker := time.NewTicker(config.HeartbeatInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			closeContext, cancelClose := context.WithTimeout(context.Background(), config.HTTPTimeout)
-			defer cancelClose()
-			shutdownErr := scheduler.Shutdown(closeContext)
-			_, closeErr := lifecycle.Close(closeContext)
-			if shutdownErr != nil && !errors.Is(shutdownErr, context.Canceled) {
-				return shutdownErr
-			}
-			if closeErr != nil && !errors.Is(closeErr, context.Canceled) {
-				return closeErr
-			}
-			return nil
+			return shutdown(stopGates, gateStopGrace, func() error {
+				closeContext, cancelClose := context.WithTimeout(context.Background(), config.HTTPTimeout)
+				defer cancelClose()
+				_, err := lifecycle.Close(closeContext)
+				return err
+			})
 		case <-ticker.C:
-			handleHeartbeat(ctx, config, runtime, lifecycle)
+			heartbeatContext, cancel := context.WithTimeout(ctx, config.HTTPTimeout)
+			if _, err := lifecycle.Heartbeat(heartbeatContext); err != nil {
+				log.Printf("session heartbeat failed: %v", err)
+			}
+			cancel()
 		}
-	}
-}
-
-func handleHeartbeat(ctx context.Context, config agent.BootstrapConfig, runtime *agent.UnixSocketRuntime, lifecycle *agent.SessionLifecycle) {
-	if !runtime.RenewSchedulerLease() {
-		if leaseErr := runtime.AcquireSchedulerLease(); leaseErr != nil {
-			runtime.SetSchedulerHealthy(false)
-			log.Printf("scheduler lease unavailable: %v", leaseErr)
-		} else {
-			runtime.SetSchedulerHealthy(true)
-		}
-	}
-	lifecycle.ObserveServerRevision(runtime.CurrentServerRevision())
-	heartbeatContext, cancel := context.WithTimeout(ctx, config.HTTPTimeout)
-	defer cancel()
-	heartbeatInfo, heartbeatErr := lifecycle.Heartbeat(heartbeatContext)
-	runtime.SetServerConnected(heartbeatErr == nil)
-	if heartbeatErr == nil {
-		runtime.SetServerRevision(heartbeatInfo.Revision)
-	} else {
-		log.Printf("session heartbeat failed: %v", heartbeatErr)
 	}
 }

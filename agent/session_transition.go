@@ -65,20 +65,6 @@ func (s *SessionLifecycle) Info() (SessionInfo, bool) {
 	return s.infoLocked(), true
 }
 
-// ObserveServerRevision shares revisions learned by the scheduler/runtime
-// with the session heartbeat path, preventing a heartbeat from replaying an
-// older optimistic-concurrency baseline after a scheduler mutation.
-func (s *SessionLifecycle) ObserveServerRevision(value uint64) {
-	if s == nil || value == 0 {
-		return
-	}
-	s.mu.Lock()
-	if value > s.revision {
-		s.revision = value
-	}
-	s.mu.Unlock()
-}
-
 func (s *SessionLifecycle) infoLocked() SessionInfo {
 	return SessionInfo{Identity: s.identity, Fencing: s.fencing, Revision: s.revision}
 }
