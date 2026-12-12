@@ -155,7 +155,7 @@ func (w *ReleaseWorker) release(ctx context.Context, job ReleaseJob, leaseID str
 	if err != nil {
 		return "", err
 	}
-	out, err := os.MkdirTemp("", "ci-scope-release-")
+	out, err := os.MkdirTemp(jobTempRoot, jobTempPrefix+"release-")
 	if err != nil {
 		return "", err
 	}
@@ -209,6 +209,9 @@ func (w *ReleaseWorker) checkout(ctx context.Context, job ReleaseJob) (string, e
 		if out, err := w.run(ctx, dir, "git", step...); err != nil {
 			return "", fmt.Errorf("git %s failed: %s", step[0], clip(string(out), 200))
 		}
+	}
+	if err := trimCaches(ctx, w.run, dir); err != nil {
+		return "", fmt.Errorf("git clean failed: %w", err)
 	}
 	return dir, nil
 }

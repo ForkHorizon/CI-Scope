@@ -36,23 +36,32 @@ func TestTempFolderIsRemovedEvenWhenLeftReadOnly(t *testing.T) {
 }
 
 func TestDiskGuardCountsTheCommandsTempFolder(t *testing.T) {
+	savedMax, savedInterval := maxWorkspaceBytes, diskGuardInterval
 	maxWorkspaceBytes, diskGuardInterval = 1<<20, 50*time.Millisecond
-	t.Cleanup(func() { maxWorkspaceBytes, diskGuardInterval = 8<<30, 5*time.Second })
+	t.Cleanup(func() { maxWorkspaceBytes, diskGuardInterval = savedMax, savedInterval })
 	started := time.Now()
 	_, err := execCommand(context.Background(), t.TempDir(), "sh", "-c", `head -c 3000000 /dev/zero > "$TMPDIR/flood.log"; sleep 30`)
 	var stopped *environmentError
-	if !errors.As(err, &stopped) || time.Since(started) > 10*time.Second {
+	if !errors.As(err, &stopped) || !strings.Contains(stopped.msg, "grew to") || time.Since(started) > 10*time.Second {
 		t.Fatalf("a flood into TMPDIR was not stopped promptly: %v after %v", err, time.Since(started))
 	}
 }
 
-func TestSweepRemovesTempFoldersACrashLeftBehind(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("TMPDIR", root)
-	stale := filepath.Join(root, jobTempPrefix+"abc")
-	other := filepath.Join(root, "someone-else")
-	for _, dir := range []string{filepath.Join(stale, "deep"), other} {
+func TestSweepRemovesOnlyOldJobTempFolders(t *testing.T) {
+	savedRoot := jobTempRoot
+	jobTempRoot = t.TempDir()
+	t.Cleanup(func() { jobTempRoot = savedRoot })
+	stale := filepath.Join(jobTempRoot, jobTempPrefix+"crashed")
+	live := filepath.Join(jobTempRoot, jobTempPrefix+"other-agent")
+	other := filepath.Join(jobTempRoot, "someone-else")
+	for _, dir := range []string{filepath.Join(stale, "deep"), live, other} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * staleJobTemp)
+	for _, dir := range []string{stale, other} {
+		if err := os.Chtimes(dir, old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -60,8 +69,20 @@ func TestSweepRemovesTempFoldersACrashLeftBehind(t *testing.T) {
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatalf("left %s: %v", stale, err)
 	}
-	if _, err := os.Stat(other); err != nil {
-		t.Fatalf("removed a folder that is not the agent's: %v", err)
+	for _, dir := range []string{live, other} {
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("removed %s, which a live command or someone else may use: %v", dir, err)
+		}
+	}
+}
+
+func TestJobTempIsShortEnoughForUnixSockets(t *testing.T) {
+	// A test making a socket in a t.TempDir()-like folder of its temp dir must stay under macOS's 104-byte limit.
+	script := `import os, socket; d = os.path.join(os.environ["TMPDIR"], "TestServerAcceptsAClient1234567890", "001")
+os.makedirs(d); s = socket.socket(socket.AF_UNIX); s.bind(os.path.join(d, "server.sock")); print("bound")`
+	out, err := execCommand(context.Background(), t.TempDir(), "python3", "-c", script)
+	if err != nil || strings.TrimSpace(string(out)) != "bound" {
+		t.Fatalf("socket in the job temp folder: %v\n%s", err, out)
 	}
 }
 
@@ -75,26 +96,31 @@ func TestRunnerDropsBuildCachesPastHalfTheDiskLimit(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(checkout, "cache.bin"), make([]byte, fill), 0o600); err != nil {
+		if err := os.MkdirAll(filepath.Join(checkout, "target"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(checkout, "target", "cache.bin"), make([]byte, fill), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := runner.Run(context.Background(), job); err != nil {
 			t.Fatal(err)
 		}
+		var cleans []string
 		for _, call := range commands.calls {
 			if strings.HasPrefix(call.line, "git clean") {
-				return call.line
+				cleans = append(cleans, call.line)
 			}
 		}
-		t.Fatal("no git clean")
-		return ""
+		return strings.Join(cleans, " | ")
 	}
+	savedMax := maxWorkspaceBytes
 	maxWorkspaceBytes = 1 << 20
-	t.Cleanup(func() { maxWorkspaceBytes = 8 << 30 })
-	if line := cleanLine(1 << 10); !strings.Contains(line, "-e target") {
+	t.Cleanup(func() { maxWorkspaceBytes = savedMax })
+	keep := "git clean -ffdxq -e .build -e node_modules -e .gradle -e build -e target -e .venv"
+	if line := cleanLine(1 << 10); line != keep {
 		t.Fatalf("a small checkout lost its caches: %s", line)
 	}
-	if line := cleanLine(800 << 10); strings.Contains(line, "-e") {
+	if line := cleanLine(800 << 10); line != keep+" | git clean -ffdxq" {
 		t.Fatalf("caches past half the limit were kept: %s", line)
 	}
 }

@@ -86,7 +86,7 @@ func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte,
 	}
 	// Every command gets a temporary folder of its own, removed when it ends: tests that never delete their temp
 	// files (a whole SQLite database per test file, once) would otherwise fill the shared temp folder for good.
-	temp, err := os.MkdirTemp("", jobTempPrefix)
+	temp, err := os.MkdirTemp(jobTempRoot, jobTempPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -238,21 +238,18 @@ func (r *GateScriptRunner) checkout(ctx context.Context, job LocalGateJob) (stri
 			return "", &environmentError{"clone failed: " + clip(string(out), 300)}
 		}
 	}
-	clean := cleanArguments(job)
-	// Kept build caches (a cargo target/ only ever grows) must not reach the disk guard's limit and get a healthy job
-	// killed: past half of it they are dropped and this run builds from scratch.
-	if used, _ := directoryBytes(dir); used > maxWorkspaceBytes/2 {
-		clean = []string{"clean", "-ffdxq"}
-	}
 	steps := [][]string{
 		{"fetch", "--quiet", "origin", job.BaseSHA, job.HeadSHA},
 		{"checkout", "--quiet", "--detach", "--force", job.HeadSHA},
-		clean,
+		cleanArguments(job),
 	}
 	for _, step := range steps {
 		if out, err := r.run(ctx, dir, "git", step...); err != nil {
 			return "", &environmentError{fmt.Sprintf("git %s failed: %s", step[0], clip(string(out), 300))}
 		}
+	}
+	if err := trimCaches(ctx, r.run, dir); err != nil {
+		return "", &environmentError{"git clean failed: " + err.Error()}
 	}
 	return dir, nil
 }
