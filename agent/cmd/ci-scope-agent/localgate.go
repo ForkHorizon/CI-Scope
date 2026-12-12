@@ -35,6 +35,10 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	if err != nil {
 		return nil, err
 	}
+	releases, err := agent.NewReleaseClient(server)
+	if err != nil {
+		return nil, err
+	}
 	parallel, err := gateParallel(os.Getenv(envGateParallel))
 	if err != nil {
 		return nil, err
@@ -47,6 +51,8 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	for range parallel {
 		loops.Go(func() { worker.Loop(loopContext) })
 	}
+	// Pushed v* tags of projects with a release command are built and published here too, one at a time.
+	loops.Go(func() { agent.NewReleaseWorker(releases, workspace).Loop(loopContext) })
 	return func() {
 		cancel()
 		loops.Wait()
