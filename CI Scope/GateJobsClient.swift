@@ -15,12 +15,16 @@ struct GateJob: Decodable, Equatable, Identifiable {
         var step: String?
         var current: Int?
         var total: Int?
+        /// Part of `total` is a remembered count, not one the test runner listed: shown as "≈total".
+        var approx: Bool?
         var detail: String?
 
         /// What the gate is doing right now, count first so a long name cannot hide it: "[3/40] pytest · tests/test_a.py::test_b".
         var live: String {
             guard state == "running" else { return "" }
-            let count: String? = (total ?? 0) > 0 ? "[\(current ?? 0)/\(total ?? 0)]" : (current ?? 0) > 0 ? "[\(current ?? 0)]" : nil
+            let done = current ?? 0
+            let whole = approx == true ? "≈\(total ?? 0)" : "\(total ?? 0)"
+            let count: String? = (total ?? 0) > 0 ? "[\(done)/\(whole)]" : done > 0 ? "[\(done)]" : nil
             return [count, step, detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         }
     }

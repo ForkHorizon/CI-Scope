@@ -24,8 +24,16 @@ struct ProjectConfig: Codable, Equatable {
             var adapters: [String]
         }
         struct Tests: Codable, Equatable {
+            /// One step of the tests lane; the server derives `command` from the steps when there are any.
+            struct Step: Codable, Equatable {
+                var name: String
+                var runner: String
+                var command: String
+            }
             var enabled: Bool
             var command: String
+            /// Kept so that saving the config from the app never drops the steps set on the website.
+            var steps: [Step]?
         }
         var codeRules: CodeRules
         var agentGuard: Toggle
