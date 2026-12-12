@@ -2,6 +2,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"log"
@@ -113,6 +114,14 @@ func guardDisk(command *exec.Cmd, stop <-chan struct{}, dirs ...string) <-chan s
 // jobTempPrefix names the per-command temporary folders, so a later agent start can find what a crash left behind.
 const jobTempPrefix = "ci-scope-job-"
 
+// jobTempRoot holds them. It is /tmp and not the per-user temp folder: that path is 49 characters on macOS, which
+// pushes a unix socket a test makes in its temp folder past the 104-byte limit (bind: invalid argument).
+var jobTempRoot = "/tmp"
+
+// staleJobTemp is the age past which a job temp folder cannot belong to a live command, even one of another agent
+// started with a different state root on this Mac.
+var staleJobTemp = 24 * time.Hour
+
 // removeTree deletes dir even where a tool left it read-only (the Go module cache, for one, is 0444).
 func removeTree(dir string) {
 	if os.RemoveAll(dir) == nil {
@@ -129,11 +138,23 @@ func removeTree(dir string) {
 	}
 }
 
-// SweepJobTemp removes the temporary folders of commands that were running when the agent last stopped. Only one
-// agent runs at a time (owner.lock), so at start none of them belongs to a live command.
+// SweepJobTemp removes the temporary folders crashed commands left behind. A younger folder may still be in use by a
+// second agent on this Mac (one with its own state root takes its own owner.lock), so it is left alone.
 func SweepJobTemp() {
-	stale, _ := filepath.Glob(filepath.Join(os.TempDir(), jobTempPrefix+"*"))
+	stale, _ := filepath.Glob(filepath.Join(jobTempRoot, jobTempPrefix+"*"))
 	for _, dir := range stale {
-		removeTree(dir)
+		if info, err := os.Lstat(dir); err == nil && info.IsDir() && time.Since(info.ModTime()) > staleJobTemp {
+			removeTree(dir)
+		}
 	}
+}
+
+// trimCaches drops the kept build caches once the cleaned checkout passes half the disk guard's limit, so a cargo
+// target/ that only ever grows cannot get a healthy job killed by the guard. That run builds from scratch.
+func trimCaches(ctx context.Context, run commandRunner, dir string) error {
+	if used, _ := directoryBytes(dir); used <= maxWorkspaceBytes/2 {
+		return nil
+	}
+	_, err := run(ctx, dir, "git", "clean", "-ffdxq")
+	return err
 }
