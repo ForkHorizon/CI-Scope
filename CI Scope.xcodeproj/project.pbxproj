@@ -16,7 +16,6 @@
 		7A0C5D1E2F30415263748B02 /* TestStepsXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0C5D1E2F30415263748B01 /* TestStepsXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B08 /* ProjectProtectionXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B07 /* ProjectProtectionXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B12 /* ProjectApprovalXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */; };
-		A1B2C3D4E5F60718293A4B22 /* AuditBatchTwoXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B21 /* AuditBatchTwoXCTest.swift */; };
 		D1A1D0C2B3F44E5A8C7D6E01 /* ShellClientOutputXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A1D0C2B3F44E5A8C7D6E02 /* ShellClientOutputXCTest.swift */; };
 /* End PBXBuildFile section */
 
@@ -41,7 +40,6 @@
 		7A0C5D1E2F30415263748B01 /* TestStepsXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestStepsXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B07 /* ProjectProtectionXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectProtectionXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectApprovalXCTest.swift; sourceTree = "<group>"; };
-		A1B2C3D4E5F60718293A4B21 /* AuditBatchTwoXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuditBatchTwoXCTest.swift; sourceTree = "<group>"; };
 		B4D581C73F9E4F3DA20E1B6C /* CI ScopeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "CI ScopeTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		D1A1D0C2B3F44E5A8C7D6E02 /* ShellClientOutputXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellClientOutputXCTest.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -83,7 +81,6 @@
 				A1B2C3D4E5F60718293A4B31 /* TestEditRequestXCTest.swift */,
 				A1B2C3D4E5F60718293A4B03 /* GitHooksInstallerXCTest.swift */,
 				A1B2C3D4E5F60718293A4B01 /* ProjectConfigXCTest.swift */,
-				A1B2C3D4E5F60718293A4B21 /* AuditBatchTwoXCTest.swift */,
 				A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */,
 				D1A1D0C2B3F44E5A8C7D6E02 /* ShellClientOutputXCTest.swift */,
 			);
@@ -220,7 +217,6 @@
 				A1B2C3D4E5F60718293A4B32 /* TestEditRequestXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B04 /* GitHooksInstallerXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B02 /* ProjectConfigXCTest.swift in Sources */,
-				A1B2C3D4E5F60718293A4B22 /* AuditBatchTwoXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B12 /* ProjectApprovalXCTest.swift in Sources */,
 				D1A1D0C2B3F44E5A8C7D6E01 /* ShellClientOutputXCTest.swift in Sources */,
 			);

@@ -80,3 +80,28 @@ final class SecurityEventsXCTest: XCTestCase {
         XCTAssertEqual(monitor.message, PolicyAuthorizerError.cancelled.localizedDescription)
     }
 }
+
+final class SecurityEventsPagingXCTest: XCTestCase {
+    private func events(_ range: ClosedRange<Int>) -> Data {
+        let items = range.map {
+            "{\"id\":\($0),\"repository\":\"ForkHorizon/Example\",\"kind\":\"protected_files_changed\",\"detail\":\"d\",\"createdAt\":1}"
+        }
+        return Data("{\"events\":[\(items.joined(separator: ","))]}".utf8)
+    }
+
+    func testFetchOpenFollowsThePagesUntilTheLastShortOne() async throws {
+        nonisolated(unsafe) var afters: [String] = []
+        StubURLProtocol.handler = { request in
+            let after =
+                URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "after" }?.value ?? ""
+            afters.append(after)
+            return (200, after == "0" ? self.events(1...50) : self.events(51...53))
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        let client = SecurityEventsClient(session: URLSession(configuration: configuration))
+        let all = try await client.fetchOpen(readToken: "t")
+        XCTAssertEqual(all.count, 53)
+        XCTAssertEqual(afters, ["0", "50"])
+    }
+}

@@ -54,4 +54,45 @@ final class GitHooksInstallerXCTest: XCTestCase {
             XCTAssertEqual(error as? GitHooksInstaller.InstallError, .failed("log"))
         }
     }
+
+    private func installer(head: String, status: String, sha: String?, clean: Bool, record: @escaping (String) -> Void = { _ in })
+        -> GitHooksInstaller
+    {
+        GitHooksInstaller(
+            gatesRoot: URL(fileURLWithPath: "/tmp/gates"), hooksDirectory: URL(fileURLWithPath: "/tmp/hooks"),
+            expectedGatesSHA: sha, requireCleanCheckout: clean,
+            run: { command in
+                record(command)
+                if command.hasPrefix("git config") { return ShellResult(exitCode: 0, output: "") }
+                if command.contains("rev-parse") { return ShellResult(exitCode: 0, output: head + "\n") }
+                if command.contains("status") { return ShellResult(exitCode: 0, output: status) }
+                return ShellResult(exitCode: 0, output: "ok")
+            })
+    }
+
+    func testInstallRefusesAnUnpinnedCheckout() async {
+        do {
+            try await installer(head: "bbbbbbbb", status: "", sha: "aaaaaaaa", clean: false).install()
+            XCTFail("expected a refusal")
+        } catch let error as GitHooksInstaller.InstallError {
+            XCTAssertTrue(error.localizedDescription.contains("pinned"))
+        } catch { XCTFail("\(error)") }
+    }
+
+    func testInstallRefusesLocalEditsInTheGatesCheckout() async {
+        var commands: [String] = []
+        do {
+            try await installer(head: "a", status: " M scripts/x.py\n", sha: nil, clean: true, record: { commands.append($0) }).install()
+            XCTFail("expected a refusal")
+        } catch let error as GitHooksInstaller.InstallError {
+            XCTAssertTrue(error.localizedDescription.contains("local changes"))
+            XCTAssertFalse(commands.contains { $0.hasPrefix("python3") }, "the installer script must not run")
+        } catch { XCTFail("\(error)") }
+    }
+
+    func testInstallRunsFromACleanPinnedCheckout() async throws {
+        var commands: [String] = []
+        try await installer(head: "aaaa", status: "", sha: "aaaa", clean: true, record: { commands.append($0) }).install()
+        XCTAssertTrue(commands.contains { $0.hasPrefix("python3") })
+    }
 }
