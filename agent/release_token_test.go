@@ -5,12 +5,14 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 // A real installation token is longer than one protocol string, so the server sends it in parts.
 func TestReleaseTokenJoinsParts(t *testing.T) {
 	whole := "ghs_" + strings.Repeat("x", 386)
-	plane := &schedulerEnvelopeTestPlane{response: ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{
+	plane := &schedulerEnvelopeTestPlane{response: protocol.ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{
 		"type": "releases.token", "token": whole[:200], "tokenMore": []string{whole[200:]},
 	})}}
 	client, err := NewReleaseClient(newSchedulerTestServerClient(t, plane))

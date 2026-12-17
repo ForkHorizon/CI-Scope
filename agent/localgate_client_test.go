@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 func newLocalGateTestClient(t *testing.T, plane *schedulerEnvelopeTestPlane) *LocalGateClient {
@@ -17,7 +19,7 @@ func newLocalGateTestClient(t *testing.T, plane *schedulerEnvelopeTestPlane) *Lo
 }
 
 func TestLocalGateClaimDecodesJobAndUsesStableRequestID(t *testing.T) {
-	plane := &schedulerEnvelopeTestPlane{response: ServerResponseEnvelope{
+	plane := &schedulerEnvelopeTestPlane{response: protocol.ServerResponseEnvelope{
 		Outcome: "completed",
 		Payload: mustJSON(map[string]any{"type": "local-gates.claim", "job": map[string]any{
 			"id": "job-1", "repository": "ForkHorizon/Example", "pullRequest": 7,
@@ -44,7 +46,7 @@ func TestLocalGateClaimDecodesJobAndUsesStableRequestID(t *testing.T) {
 }
 
 func TestLocalGateClaimOfAnEmptyQueueReturnsNil(t *testing.T) {
-	plane := &schedulerEnvelopeTestPlane{response: ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.claim", "job": nil})}}
+	plane := &schedulerEnvelopeTestPlane{response: protocol.ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.claim", "job": nil})}}
 	job, err := newLocalGateTestClient(t, plane).Claim(context.Background(), "lease-2")
 	if err != nil || job != nil {
 		t.Fatalf("job = %#v, err = %v, want nil, nil", job, err)
@@ -52,7 +54,7 @@ func TestLocalGateClaimOfAnEmptyQueueReturnsNil(t *testing.T) {
 }
 
 func TestLocalGateHeartbeatReportsCancel(t *testing.T) {
-	plane := &schedulerEnvelopeTestPlane{response: ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.heartbeat", "cancel": true})}}
+	plane := &schedulerEnvelopeTestPlane{response: protocol.ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.heartbeat", "cancel": true})}}
 	cancel, err := newLocalGateTestClient(t, plane).Heartbeat(context.Background(), "hb-1", "job-1", "lease-1", GateProgress{Activity: "Linting"})
 	if err != nil || !cancel {
 		t.Fatalf("cancel = %v, err = %v", cancel, err)
@@ -60,7 +62,7 @@ func TestLocalGateHeartbeatReportsCancel(t *testing.T) {
 }
 
 func TestLocalGateCompleteSendsOnlyTheAllowedFields(t *testing.T) {
-	plane := &schedulerEnvelopeTestPlane{response: ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.complete"})}}
+	plane := &schedulerEnvelopeTestPlane{response: protocol.ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.complete"})}}
 	report := LocalGateReport{Status: "passed", Summary: "ok", Checks: []LocalGateCheck{{ID: "code-linter", Status: "passed", Required: true}}, CompletedAt: 5}
 	if err := newLocalGateTestClient(t, plane).Complete(context.Background(), "job-1", "lease-1", report); err != nil {
 		t.Fatal(err)

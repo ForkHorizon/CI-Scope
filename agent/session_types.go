@@ -1,5 +1,7 @@
 package agent
 
+import "github.com/forkhorizon/ci-scope/agent/protocol"
+
 type SessionLifecycleConfig struct {
 	MachineID        string
 	BootID           string
@@ -11,7 +13,7 @@ type SessionLifecycleConfig struct {
 }
 
 type SessionInfo struct {
-	Identity ServerMachineIdentity
-	Fencing  ServerFencingFields
+	Identity protocol.ServerMachineIdentity
+	Fencing  protocol.ServerFencingFields
 	Revision uint64
 }

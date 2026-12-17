@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 func TestEnrollDeviceUsesIssuerHeaderAndDoesNotRequireSessionCredentialProof(t *testing.T) {
@@ -13,7 +15,7 @@ func TestEnrollDeviceUsesIssuerHeaderAndDoesNotRequireSessionCredentialProof(t *
 		if request.URL.Path != EnrollmentPath || request.Header.Get("x-ci-scope-enrollment-issuer") != "issuer-secret" {
 			t.Fatalf("unexpected enrollment request: %s %q", request.URL.Path, request.Header.Get("x-ci-scope-enrollment-issuer"))
 		}
-		var envelope ServerRequestEnvelope
+		var envelope protocol.ServerRequestEnvelope
 		if err := json.NewDecoder(request.Body).Decode(&envelope); err != nil {
 			t.Fatal(err)
 		}

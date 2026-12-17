@@ -4,23 +4,27 @@ package agent
 import (
 	"context"
 	"testing"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
-type revisionRetryPlane struct{ requests []ServerRequestEnvelope }
+type revisionRetryPlane struct {
+	requests []protocol.ServerRequestEnvelope
+}
 
-func (p *revisionRetryPlane) DoServerRequest(_ context.Context, _ string, request ServerRequestEnvelope) (ServerResponseEnvelope, error) {
+func (p *revisionRetryPlane) DoServerRequest(_ context.Context, _ string, request protocol.ServerRequestEnvelope) (protocol.ServerResponseEnvelope, error) {
 	p.requests = append(p.requests, request)
 	if len(p.requests) == 1 {
-		return ServerResponseEnvelope{Outcome: "rejected", Error: &ServerProtocolError{Code: "invalid_request"}}, nil
+		return protocol.ServerResponseEnvelope{Outcome: "rejected", Error: &protocol.ServerProtocolError{Code: "invalid_request"}}, nil
 	}
-	return ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.complete"})}, nil
+	return protocol.ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.complete"})}, nil
 }
 
 func TestLocalGateCompleteRetriesOnceWithoutStaleRevisionFence(t *testing.T) {
 	plane := &revisionRetryPlane{}
 	server, err := NewSchedulerServerClient(plane,
-		ServerMachineIdentity{MachineID: "machine-1", BootID: "boot-1", AgentInstanceID: "agent-1", SessionID: "session-1"},
-		ServerFencingFields{SessionEpoch: 1, FenceToken: "fence-1"}, 3)
+		protocol.ServerMachineIdentity{MachineID: "machine-1", BootID: "boot-1", AgentInstanceID: "agent-1", SessionID: "session-1"},
+		protocol.ServerFencingFields{SessionEpoch: 1, FenceToken: "fence-1"}, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,21 +50,21 @@ func TestLocalGateCompleteRetriesOnceWithoutStaleRevisionFence(t *testing.T) {
 }
 
 type revisionEchoPlane struct {
-	requests []ServerRequestEnvelope
+	requests []protocol.ServerRequestEnvelope
 	revision uint64
 }
 
-func (p *revisionEchoPlane) DoServerRequest(_ context.Context, _ string, request ServerRequestEnvelope) (ServerResponseEnvelope, error) {
+func (p *revisionEchoPlane) DoServerRequest(_ context.Context, _ string, request protocol.ServerRequestEnvelope) (protocol.ServerResponseEnvelope, error) {
 	p.requests = append(p.requests, request)
-	return ServerResponseEnvelope{Outcome: "completed", ServerRevision: p.revision,
+	return protocol.ServerResponseEnvelope{Outcome: "completed", ServerRevision: p.revision,
 		Payload: mustJSON(map[string]any{"type": "local-gates.heartbeat", "cancel": false})}, nil
 }
 
 func TestLocalGateRequestsFenceOnTheRevisionLearnedFromTheLastResponse(t *testing.T) {
 	plane := &revisionEchoPlane{revision: 9}
 	server, err := NewSchedulerServerClient(plane,
-		ServerMachineIdentity{MachineID: "machine-1", BootID: "boot-1", AgentInstanceID: "agent-1", SessionID: "session-1"},
-		ServerFencingFields{SessionEpoch: 1, FenceToken: "fence-1"}, 3)
+		protocol.ServerMachineIdentity{MachineID: "machine-1", BootID: "boot-1", AgentInstanceID: "agent-1", SessionID: "session-1"},
+		protocol.ServerFencingFields{SessionEpoch: 1, FenceToken: "fence-1"}, 3)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,14 +7,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 func TestServerRequestEnvelopeUsesWorkerWireShape(t *testing.T) {
 	payload := map[string]any{"type": "session.heartbeat", "sessionId": "session-1"}
-	envelope, err := NewServerRequestEnvelope(
+	envelope, err := protocol.NewServerRequestEnvelope(
 		"request-1",
-		ServerMachineIdentity{MachineID: "machine-1", BootID: "boot-1", AgentInstanceID: "agent-1", SessionID: "session-1"},
-		ServerFencingFields{SessionEpoch: 1, FenceToken: "fence-1"},
+		protocol.ServerMachineIdentity{MachineID: "machine-1", BootID: "boot-1", AgentInstanceID: "agent-1", SessionID: "session-1"},
+		protocol.ServerFencingFields{SessionEpoch: 1, FenceToken: "fence-1"},
 		payload,
 	)
 	if err != nil {
@@ -41,11 +43,11 @@ func TestHTTPControlPlaneSendsCredentialProofAndValidatesResponse(t *testing.T) 
 		if got := r.Header.Get("x-ci-scope-credential-proof"); got != "proof-1" {
 			t.Errorf("proof = %q", got)
 		}
-		var request ServerRequestEnvelope
+		var request protocol.ServerRequestEnvelope
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Fatal(err)
 		}
-		response := ServerResponseEnvelope{ProtocolVersion: 2, RequestID: request.RequestID, OperationID: "op-1", ServerRevision: 2, Outcome: "completed", RetryAfterMs: nil, Payload: json.RawMessage(`{}`)}
+		response := protocol.ServerResponseEnvelope{ProtocolVersion: 2, RequestID: request.RequestID, OperationID: "op-1", ServerRevision: 2, Outcome: "completed", RetryAfterMs: nil, Payload: json.RawMessage(`{}`)}
 		w.Header().Set("content-type", "application/json")
 		_ = json.NewEncoder(w).Encode(response)
 	}))
@@ -54,7 +56,7 @@ func TestHTTPControlPlaneSendsCredentialProofAndValidatesResponse(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewServerRequestEnvelope("request-1", ServerMachineIdentity{MachineID: "m", BootID: "b", AgentInstanceID: "a", SessionID: "session-1"}, ServerFencingFields{SessionEpoch: 1, FenceToken: "f"}, map[string]any{"type": "session.heartbeat"})
+	request, err := protocol.NewServerRequestEnvelope("request-1", protocol.ServerMachineIdentity{MachineID: "m", BootID: "b", AgentInstanceID: "a", SessionID: "session-1"}, protocol.ServerFencingFields{SessionEpoch: 1, FenceToken: "f"}, map[string]any{"type": "session.heartbeat"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +86,7 @@ func TestHTTPControlPlanePreservesSimpleIngressError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewServerRequestEnvelope("request-1", ServerMachineIdentity{MachineID: "m", BootID: "b", AgentInstanceID: "a", SessionID: "session-1"}, ServerFencingFields{SessionEpoch: 1, FenceToken: "f"}, map[string]any{"type": "scheduler.reconcile"})
+	request, err := protocol.NewServerRequestEnvelope("request-1", protocol.ServerMachineIdentity{MachineID: "m", BootID: "b", AgentInstanceID: "a", SessionID: "session-1"}, protocol.ServerFencingFields{SessionEpoch: 1, FenceToken: "f"}, map[string]any{"type": "scheduler.reconcile"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func TestHTTPControlPlaneMapsNonJSONServerFailureToRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := NewServerRequestEnvelope("request-1", ServerMachineIdentity{MachineID: "m", BootID: "b", AgentInstanceID: "a", SessionID: "session-1"}, ServerFencingFields{SessionEpoch: 1, FenceToken: "f"}, map[string]any{"type": "session.open"})
+	request, err := protocol.NewServerRequestEnvelope("request-1", protocol.ServerMachineIdentity{MachineID: "m", BootID: "b", AgentInstanceID: "a", SessionID: "session-1"}, protocol.ServerFencingFields{SessionEpoch: 1, FenceToken: "f"}, map[string]any{"type": "session.open"})
 	if err != nil {
 		t.Fatal(err)
 	}

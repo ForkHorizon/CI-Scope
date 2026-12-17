@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 type SchedulerServerClient struct {
 	transport schedulerEnvelopeTransport
-	identity  ServerMachineIdentity
-	fencing   ServerFencingFields
+	identity  protocol.ServerMachineIdentity
+	fencing   protocol.ServerFencingFields
 	mu        sync.Mutex
 	revision  uint64
 }
@@ -27,7 +29,7 @@ func (e *schedulerRequestError) Error() string { return e.err.Error() }
 
 func (e *schedulerRequestError) Unwrap() error { return e.err }
 
-func newSchedulerRequestError(response ServerResponseEnvelope, err error) error {
+func newSchedulerRequestError(response protocol.ServerResponseEnvelope, err error) error {
 	if err == nil {
 		err = fmt.Errorf("scheduler response was %s", response.Outcome)
 	}
@@ -40,7 +42,7 @@ func newSchedulerRequestError(response ServerResponseEnvelope, err error) error 
 	return &schedulerRequestError{err: err, retryAfterMs: retryAfterMs}
 }
 
-func NewSchedulerServerClient(transport schedulerEnvelopeTransport, identity ServerMachineIdentity, fencing ServerFencingFields, revision uint64) (*SchedulerServerClient, error) {
+func NewSchedulerServerClient(transport schedulerEnvelopeTransport, identity protocol.ServerMachineIdentity, fencing protocol.ServerFencingFields, revision uint64) (*SchedulerServerClient, error) {
 	if transport == nil {
 		return nil, errors.New("scheduler transport is required")
 	}
@@ -53,7 +55,7 @@ func NewSchedulerServerClient(transport schedulerEnvelopeTransport, identity Ser
 	return &SchedulerServerClient{transport: transport, identity: identity, fencing: fencing, revision: revision}, nil
 }
 
-func (c *SchedulerServerClient) request(ctx context.Context, requestID, path string, payload any) (ServerResponseEnvelope, error) {
+func (c *SchedulerServerClient) request(ctx context.Context, requestID, path string, payload any) (protocol.ServerResponseEnvelope, error) {
 	c.mu.Lock()
 	fencing := c.fencing
 	revisionValue := c.revision
@@ -62,9 +64,9 @@ func (c *SchedulerServerClient) request(ctx context.Context, requestID, path str
 		fencing.ExpectedServerRevision = &revision
 	}
 	c.mu.Unlock()
-	request, err := NewServerRequestEnvelope(requestID, c.identity, fencing, payload)
+	request, err := protocol.NewServerRequestEnvelope(requestID, c.identity, fencing, payload)
 	if err != nil {
-		return ServerResponseEnvelope{}, err
+		return protocol.ServerResponseEnvelope{}, err
 	}
 	response, err := c.transport.DoServerRequest(ctx, path, request)
 	// Webhook projection can advance the shared pool revision between the
@@ -88,7 +90,7 @@ func (c *SchedulerServerClient) request(ctx context.Context, requestID, path str
 	return response, nil
 }
 
-func decodeSchedulerPayload(response ServerResponseEnvelope, target any) error {
+func decodeSchedulerPayload(response protocol.ServerResponseEnvelope, target any) error {
 	if len(response.Payload) == 0 {
 		return errors.New("scheduler response payload is missing")
 	}

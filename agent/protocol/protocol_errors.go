@@ -1,4 +1,4 @@
-package agent
+package protocol
 
 type ServerProtocolError struct {
 	Code         string `json:"code"`

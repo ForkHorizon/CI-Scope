@@ -7,10 +7,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 func TestClaimWithSendsCapabilities(t *testing.T) {
-	plane := &schedulerEnvelopeTestPlane{response: ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.claim", "job": nil})}}
+	plane := &schedulerEnvelopeTestPlane{response: protocol.ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "local-gates.claim", "job": nil})}}
 	client := newLocalGateTestClient(t, plane)
 	if _, err := client.ClaimWith(context.Background(), "lease-9", []string{"xcode", "cargo"}); err != nil {
 		t.Fatal(err)

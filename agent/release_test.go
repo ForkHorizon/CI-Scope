@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 type fakeReleaseServer struct {
@@ -126,7 +128,7 @@ func TestReleaseWithoutFilesPublishesNothing(t *testing.T) {
 }
 
 func TestReleaseClientPayloads(t *testing.T) {
-	plane := &schedulerEnvelopeTestPlane{response: ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "releases.token", "token": "ghs_x"})}}
+	plane := &schedulerEnvelopeTestPlane{response: protocol.ServerResponseEnvelope{Outcome: "completed", Payload: mustJSON(map[string]any{"type": "releases.token", "token": "ghs_x"})}}
 	client, err := NewReleaseClient(newSchedulerTestServerClient(t, plane))
 	if err != nil {
 		t.Fatal(err)
