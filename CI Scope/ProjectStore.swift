@@ -94,7 +94,9 @@ final class ProjectStore: ObservableObject {
     private static func project(from slug: String) throws -> CIProject {
         let parsed = try parseRepository(from: slug)
         let full = "\(parsed.owner)/\(parsed.name)"
-        return CIProject(id: full.lowercased(), title: parsed.name, repositoryOwner: parsed.owner, repositoryName: parsed.name, repositorySlug: full, remoteURL: parsed.remoteURL)
+        return CIProject(
+            id: full.lowercased(), title: parsed.name, repositoryOwner: parsed.owner, repositoryName: parsed.name, repositorySlug: full,
+            remoteURL: parsed.remoteURL)
     }
 
     private func persist() {

@@ -8,8 +8,10 @@ struct InboxView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if inbox.isStale {
-                    Text("Out of date: couldn't refresh, so this list may not match the website. Requests shown as waiting may already be decided there.")
-                        .font(NothingTheme.small).foregroundStyle(NothingTheme.amber)
+                    Text(
+                        "Out of date: couldn't refresh, so this list may not match the website. Requests shown as waiting may already be decided there."
+                    )
+                    .font(NothingTheme.small).foregroundStyle(NothingTheme.amber)
                 } else if inbox.pending.isEmpty {
                     Text("No pending requests.").font(NothingTheme.body).foregroundStyle(NothingTheme.inkDim)
                 }
@@ -26,7 +28,8 @@ struct InboxView: View {
                                 Text("\(item.kind) · \(item.path)").font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim)
                             }
                             HStack(spacing: 10) {
-                                Button("Open in website to approve") { NSWorkspace.shared.open(ServerLinks.inbox) }.buttonStyle(.pillPrimary)
+                                Button("Open in website to approve") { NSWorkspace.shared.open(ServerLinks.inbox) }
+                                    .buttonStyle(.pillPrimary)
                                 Button("Reject") { Task { await inbox.reject(request) } }.buttonStyle(.pill)
                             }
                         }

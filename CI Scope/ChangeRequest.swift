@@ -109,7 +109,8 @@ final class ChangeRequestMonitor: ObservableObject {
 
     func reject(_ request: ChangeRequest) async {
         do {
-            try await client.reject(id: request.id, admin: try await adminLogin("reject the change to protected files in \(request.repository)"))
+            try await client.reject(
+                id: request.id, admin: try await adminLogin("reject the change to protected files in \(request.repository)"))
             await refresh()
         } catch {
             message = error.localizedDescription
