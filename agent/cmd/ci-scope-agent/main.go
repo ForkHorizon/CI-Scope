@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/forkhorizon/ci-scope/agent"
+	"github.com/forkhorizon/ci-scope/agent/bootstrap"
 	"github.com/forkhorizon/ci-scope/agent/owner"
 )
 
@@ -53,24 +54,24 @@ func run() error {
 	return runLoop(rootContext, config, lifecycle, stopGates)
 }
 
-func initBootstrap() (agent.BootstrapConfig, *owner.OwnerLease, error) {
-	config, err := agent.LoadBootstrapConfig(nil)
+func initBootstrap() (bootstrap.BootstrapConfig, *owner.OwnerLease, error) {
+	config, err := bootstrap.LoadBootstrapConfig(nil)
 	if err != nil {
-		return agent.BootstrapConfig{}, nil, err
+		return bootstrap.BootstrapConfig{}, nil, err
 	}
 	requestID, err := agent.NewSessionRequestID()
 	if err != nil {
-		return agent.BootstrapConfig{}, nil, fmt.Errorf("generate session request ID: %w", err)
+		return bootstrap.BootstrapConfig{}, nil, fmt.Errorf("generate session request ID: %w", err)
 	}
 	config.SessionRequestID = requestID
 	ownerLease, err := owner.AcquireOwnerLock(config.StateRoot, config.AgentInstanceID)
 	if err != nil {
-		return agent.BootstrapConfig{}, nil, err
+		return bootstrap.BootstrapConfig{}, nil, err
 	}
 	return config, ownerLease, nil
 }
 
-func initControlPlane(ctx context.Context, config agent.BootstrapConfig) (*agent.HTTPControlPlane, *agent.SessionLifecycle, agent.SessionInfo, error) {
+func initControlPlane(ctx context.Context, config bootstrap.BootstrapConfig) (*agent.HTTPControlPlane, *agent.SessionLifecycle, agent.SessionInfo, error) {
 	plane, err := agent.NewHTTPControlPlane(config.ControlPlaneURL, &http.Client{Timeout: config.HTTPTimeout}, config.CredentialProof)
 	if err != nil {
 		return nil, nil, agent.SessionInfo{}, err
@@ -96,7 +97,7 @@ func initControlPlane(ctx context.Context, config agent.BootstrapConfig) (*agent
 	return plane, lifecycle, info, nil
 }
 
-func enrollDevice(ctx context.Context, plane *agent.HTTPControlPlane, config agent.BootstrapConfig) error {
+func enrollDevice(ctx context.Context, plane *agent.HTTPControlPlane, config bootstrap.BootstrapConfig) error {
 	enrollmentContext, cancel := context.WithTimeout(ctx, config.HTTPTimeout)
 	defer cancel()
 	_, err := agent.EnrollDevice(enrollmentContext, plane, agent.EnrollmentConfig{
@@ -134,7 +135,7 @@ func shutdown(stopGates func(), limit time.Duration, closeSession func() error) 
 	return nil
 }
 
-func runLoop(ctx context.Context, config agent.BootstrapConfig, lifecycle *agent.SessionLifecycle, stopGates func()) error {
+func runLoop(ctx context.Context, config bootstrap.BootstrapConfig, lifecycle *agent.SessionLifecycle, stopGates func()) error {
 	ticker := time.NewTicker(config.HeartbeatInterval)
 	defer ticker.Stop()
 	for {
