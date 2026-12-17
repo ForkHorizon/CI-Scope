@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/forkhorizon/ci-scope/agent/controlplane"
 	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
@@ -22,7 +23,7 @@ func TestEnrollDeviceUsesIssuerHeaderAndDoesNotRequireSessionCredentialProof(t *
 		writeSessionResponse(writer, envelope, 0, map[string]any{"credentialId": "credential-1"})
 	}))
 	defer server.Close()
-	plane, err := NewHTTPControlPlane(server.URL, server.Client(), "")
+	plane, err := controlplane.NewHTTPControlPlane(server.URL, server.Client(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

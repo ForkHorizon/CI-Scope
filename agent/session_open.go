@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/forkhorizon/ci-scope/agent/controlplane"
 	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
@@ -17,7 +18,7 @@ func (s *SessionLifecycle) Open(ctx context.Context) (SessionInfo, error) {
 	if alreadyOpen {
 		return s.currentInfo(), nil
 	}
-	response, err := s.plane.DoWithHeaders(ctx, SessionOpenPath, request, HTTPControlPlaneRequestHeaders{Authorization: "Bearer " + s.config.ShadowToken})
+	response, err := s.plane.DoWithHeaders(ctx, SessionOpenPath, request, controlplane.HTTPControlPlaneRequestHeaders{Authorization: "Bearer " + s.config.ShadowToken})
 	if err != nil {
 		return SessionInfo{}, err
 	}

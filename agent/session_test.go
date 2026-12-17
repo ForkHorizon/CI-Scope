@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"testing"
+
+	"github.com/forkhorizon/ci-scope/agent/controlplane"
 )
 
 func TestSessionLifecycleOpensHeartbeatsAndClosesWithFencing(t *testing.T) {
@@ -11,7 +13,7 @@ func TestSessionLifecycleOpensHeartbeatsAndClosesWithFencing(t *testing.T) {
 	server := newSessionTestServer(t, &paths, &requestIDs)
 	defer server.Close()
 
-	plane, err := NewHTTPControlPlane(server.URL, server.Client(), "device-secret")
+	plane, err := controlplane.NewHTTPControlPlane(server.URL, server.Client(), "device-secret")
 	if err != nil {
 		t.Fatal(err)
 	}

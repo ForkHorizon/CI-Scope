@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/forkhorizon/ci-scope/agent/controlplane"
 	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
@@ -15,7 +16,7 @@ const (
 )
 
 type SessionLifecycle struct {
-	plane  *HTTPControlPlane
+	plane  *controlplane.HTTPControlPlane
 	config SessionLifecycleConfig
 
 	mu       sync.Mutex
@@ -26,7 +27,7 @@ type SessionLifecycle struct {
 	open     bool
 }
 
-func NewSessionLifecycle(plane *HTTPControlPlane, config SessionLifecycleConfig) (*SessionLifecycle, error) {
+func NewSessionLifecycle(plane *controlplane.HTTPControlPlane, config SessionLifecycleConfig) (*SessionLifecycle, error) {
 	if plane == nil {
 		return nil, errors.New("control-plane client is required")
 	}
