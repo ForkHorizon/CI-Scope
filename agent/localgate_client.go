@@ -50,14 +50,20 @@ func (c *LocalGateClient) ClaimWith(ctx context.Context, leaseID string, capabil
 	return result.Job, nil
 }
 
+// GateProgress is what a heartbeat reports: the job's activity line and each gate's progress.
+type GateProgress struct {
+	Activity string
+	Checks   []CheckProgress
+}
+
 // Heartbeat extends the lease, tells the server what each gate is doing now, and reports whether the run should stop.
-func (c *LocalGateClient) Heartbeat(ctx context.Context, requestID, jobID, leaseID, activity string, checks []CheckProgress) (bool, error) {
+func (c *LocalGateClient) Heartbeat(ctx context.Context, requestID, jobID, leaseID string, progress GateProgress) (bool, error) {
 	payload := map[string]any{"type": "local-gates.heartbeat", "jobId": jobID, "leaseId": leaseID}
-	if activity != "" {
-		payload["activity"] = activity
+	if progress.Activity != "" {
+		payload["activity"] = progress.Activity
 	}
-	if len(checks) > 0 {
-		payload["progress"] = checks
+	if len(progress.Checks) > 0 {
+		payload["progress"] = progress.Checks
 	}
 	response, err := c.server.request(ctx, requestID, LocalGateHeartbeatPath, payload)
 	if err != nil {

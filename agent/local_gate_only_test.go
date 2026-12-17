@@ -87,7 +87,7 @@ func TestLocalGateRequestsFenceOnTheRevisionLearnedFromTheLastResponse(t *testin
 		t.Fatal(err)
 	}
 	for _, id := range []string{"hb-1", "hb-2"} {
-		if _, err := client.Heartbeat(context.Background(), id, "job-1", "lease-1", "", nil); err != nil {
+		if _, err := client.Heartbeat(context.Background(), id, "job-1", "lease-1", GateProgress{}); err != nil {
 			t.Fatal(err)
 		}
 	}
