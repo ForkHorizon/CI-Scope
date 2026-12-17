@@ -107,3 +107,7 @@ func newSchedulerRequestID(prefix string) (string, error) {
 	}
 	return prefix + "." + hex.EncodeToString(bytes), nil
 }
+
+type schedulerEnvelopeTransport interface {
+	DoServerRequest(context.Context, string, protocol.ServerRequestEnvelope) (protocol.ServerResponseEnvelope, error)
+}
