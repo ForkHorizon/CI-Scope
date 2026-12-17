@@ -223,3 +223,16 @@ func TestClipEndsKeepsTheFailingTail(t *testing.T) {
 		t.Fatal("clipEnds split a multi-byte rune")
 	}
 }
+
+func TestCleanKeepsBuildCachesOnlyForTheRepositoryItself(t *testing.T) {
+	own := LocalGateJob{Repository: "ForkHorizon/Kopumi", HeadRepository: "forkhorizon/kopumi"}
+	if got := strings.Join(cleanArguments(own), " "); got != "clean -ffdxq -e .build -e node_modules -e .gradle -e build -e target -e .venv" {
+		t.Fatalf("same repository: %s", got)
+	}
+	for _, head := range []string{"", "someone/Kopumi"} {
+		job := LocalGateJob{Repository: "ForkHorizon/Kopumi", HeadRepository: head}
+		if got := strings.Join(cleanArguments(job), " "); got != "clean -ffdxq" {
+			t.Fatalf("head %q must get a full clean, got %s", head, got)
+		}
+	}
+}

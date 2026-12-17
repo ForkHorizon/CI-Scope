@@ -88,3 +88,21 @@ func TestLoadBootstrapConfigDoesNotUseKeychainWhenExplicitSecretsArePresent(t *t
 		t.Fatal(err)
 	}
 }
+
+func TestLoadBootstrapConfigNeedsNoSocketOrRunnerSettings(t *testing.T) {
+	env := map[string]string{
+		"CI_SCOPE_CONTROL_PLANE_URL": "https://example.test",
+		"CI_SCOPE_CREDENTIAL_PROOF":  "proof",
+		"CI_SCOPE_V2_SHADOW_TOKEN":   "shadow",
+		"CI_SCOPE_MACHINE_ID":        "machine", "CI_SCOPE_BOOT_ID": "boot", "CI_SCOPE_AGENT_INSTANCE_ID": "agent",
+		"CI_SCOPE_CREDENTIAL_ID": "credential", "CI_SCOPE_SESSION_REQUEST_ID": "request",
+		"CI_SCOPE_STATE_ROOT": "/tmp/ci-scope/state",
+	}
+	config, err := LoadBootstrapConfig(func(key string) string { return env[key] })
+	if err != nil {
+		t.Fatalf("config without CI_SCOPE_SOCKET_PATH or CI_SCOPE_RUNNER_* rejected: %v", err)
+	}
+	if config.StateRoot != "/tmp/ci-scope/state" {
+		t.Fatalf("state root = %q", config.StateRoot)
+	}
+}

@@ -150,3 +150,18 @@ func TestLoopProcessesJobsUntilCancelled(t *testing.T) {
 		t.Fatal("loop did not stop")
 	}
 }
+
+func TestRetryWaitStartsShortAndDoubles(t *testing.T) {
+	var waits []time.Duration
+	wait := time.Duration(0)
+	for range 6 {
+		wait = nextRetryWait(wait)
+		waits = append(waits, wait)
+	}
+	want := []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second}
+	for i := range want {
+		if waits[i] != want[i] {
+			t.Fatalf("waits %v, want %v", waits, want)
+		}
+	}
+}
