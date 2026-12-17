@@ -1,5 +1,12 @@
 import SwiftUI
 
+enum ServiceState: String, Equatable {
+    case online = "Online"
+    case warning = "Warning"
+    case offline = "Offline"
+    case unknown = "Unknown"
+}
+
 /// Nothing-style status dot: filled white = online, red = attention, hollow = unknown.
 struct StatusDot: View {
     let state: ServiceState
