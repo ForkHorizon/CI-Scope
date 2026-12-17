@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/forkhorizon/ci-scope/agent/controlplane"
 	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
@@ -24,7 +25,7 @@ type EnrollmentConfig struct {
 	IssuerSecret     string
 }
 
-func EnrollDevice(ctx context.Context, plane *HTTPControlPlane, config EnrollmentConfig) (string, error) {
+func EnrollDevice(ctx context.Context, plane *controlplane.HTTPControlPlane, config EnrollmentConfig) (string, error) {
 	if plane == nil {
 		return "", errors.New("control-plane client is required")
 	}
@@ -50,7 +51,7 @@ func EnrollDevice(ctx context.Context, plane *HTTPControlPlane, config Enrollmen
 	if err != nil {
 		return "", err
 	}
-	response, err := plane.DoWithHeaders(ctx, EnrollmentPath, request, HTTPControlPlaneRequestHeaders{EnrollmentIssuer: config.IssuerSecret})
+	response, err := plane.DoWithHeaders(ctx, EnrollmentPath, request, controlplane.HTTPControlPlaneRequestHeaders{EnrollmentIssuer: config.IssuerSecret})
 	if err != nil {
 		return "", err
 	}

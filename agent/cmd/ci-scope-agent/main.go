@@ -13,6 +13,7 @@ import (
 
 	"github.com/forkhorizon/ci-scope/agent"
 	"github.com/forkhorizon/ci-scope/agent/bootstrap"
+	"github.com/forkhorizon/ci-scope/agent/controlplane"
 	"github.com/forkhorizon/ci-scope/agent/owner"
 )
 
@@ -71,8 +72,8 @@ func initBootstrap() (bootstrap.BootstrapConfig, *owner.OwnerLease, error) {
 	return config, ownerLease, nil
 }
 
-func initControlPlane(ctx context.Context, config bootstrap.BootstrapConfig) (*agent.HTTPControlPlane, *agent.SessionLifecycle, agent.SessionInfo, error) {
-	plane, err := agent.NewHTTPControlPlane(config.ControlPlaneURL, &http.Client{Timeout: config.HTTPTimeout}, config.CredentialProof)
+func initControlPlane(ctx context.Context, config bootstrap.BootstrapConfig) (*controlplane.HTTPControlPlane, *agent.SessionLifecycle, agent.SessionInfo, error) {
+	plane, err := controlplane.NewHTTPControlPlane(config.ControlPlaneURL, &http.Client{Timeout: config.HTTPTimeout}, config.CredentialProof)
 	if err != nil {
 		return nil, nil, agent.SessionInfo{}, err
 	}
@@ -97,7 +98,7 @@ func initControlPlane(ctx context.Context, config bootstrap.BootstrapConfig) (*a
 	return plane, lifecycle, info, nil
 }
 
-func enrollDevice(ctx context.Context, plane *agent.HTTPControlPlane, config bootstrap.BootstrapConfig) error {
+func enrollDevice(ctx context.Context, plane *controlplane.HTTPControlPlane, config bootstrap.BootstrapConfig) error {
 	enrollmentContext, cancel := context.WithTimeout(ctx, config.HTTPTimeout)
 	defer cancel()
 	_, err := agent.EnrollDevice(enrollmentContext, plane, agent.EnrollmentConfig{
