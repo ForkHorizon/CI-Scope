@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/forkhorizon/ci-scope/agent"
+	"github.com/forkhorizon/ci-scope/agent/owner"
 )
 
 func main() {
@@ -52,7 +53,7 @@ func run() error {
 	return runLoop(rootContext, config, lifecycle, stopGates)
 }
 
-func initBootstrap() (agent.BootstrapConfig, *agent.OwnerLease, error) {
+func initBootstrap() (agent.BootstrapConfig, *owner.OwnerLease, error) {
 	config, err := agent.LoadBootstrapConfig(nil)
 	if err != nil {
 		return agent.BootstrapConfig{}, nil, err
@@ -62,7 +63,7 @@ func initBootstrap() (agent.BootstrapConfig, *agent.OwnerLease, error) {
 		return agent.BootstrapConfig{}, nil, fmt.Errorf("generate session request ID: %w", err)
 	}
 	config.SessionRequestID = requestID
-	ownerLease, err := agent.AcquireOwnerLock(config.StateRoot, config.AgentInstanceID)
+	ownerLease, err := owner.AcquireOwnerLock(config.StateRoot, config.AgentInstanceID)
 	if err != nil {
 		return agent.BootstrapConfig{}, nil, err
 	}
