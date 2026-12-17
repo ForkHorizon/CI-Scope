@@ -1,4 +1,4 @@
-package agent
+package protocol
 
 type ServerMachineIdentity struct {
 	MachineID        string `json:"machineId"`

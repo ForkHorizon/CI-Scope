@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 const (
@@ -17,8 +19,8 @@ type SessionLifecycle struct {
 	config SessionLifecycleConfig
 
 	mu       sync.Mutex
-	identity ServerMachineIdentity
-	fencing  ServerFencingFields
+	identity protocol.ServerMachineIdentity
+	fencing  protocol.ServerFencingFields
 	revision uint64
 	sequence uint64
 	open     bool

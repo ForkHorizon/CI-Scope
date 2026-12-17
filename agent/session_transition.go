@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 func (s *SessionLifecycle) Heartbeat(ctx context.Context) (SessionInfo, error) {
@@ -33,7 +35,7 @@ func (s *SessionLifecycle) transition(ctx context.Context, name string) (Session
 		"type": "session." + name, "sessionId": identity.SessionID,
 		"sessionEpoch": fencing.SessionEpoch, "fenceToken": fencing.FenceToken,
 	}
-	request, err := NewServerRequestEnvelope(requestID, identity, fencing, payload)
+	request, err := protocol.NewServerRequestEnvelope(requestID, identity, fencing, payload)
 	s.mu.Unlock()
 	if err != nil {
 		return SessionInfo{}, err

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 const EnrollmentPath = "/api/ci/v2/enrollment"
@@ -36,7 +38,7 @@ func EnrollDevice(ctx context.Context, plane *HTTPControlPlane, config Enrollmen
 			return "", fmt.Errorf("%s is required for enrollment", name)
 		}
 	}
-	identity := ServerMachineIdentity{
+	identity := protocol.ServerMachineIdentity{
 		MachineID: config.MachineID, BootID: config.BootID, AgentInstanceID: config.AgentInstanceID,
 		CredentialID: config.CredentialID, SessionRequestID: config.SessionRequestID, SessionID: config.SessionID,
 	}
@@ -44,7 +46,7 @@ func EnrollDevice(ctx context.Context, plane *HTTPControlPlane, config Enrollmen
 		"type": "enrollment.consume", "token": config.Token, "deviceSecret": config.DeviceSecret,
 		"credentialId": config.CredentialID, "machineId": config.MachineID, "poolIdentity": config.PoolIdentity,
 	}
-	request, err := NewServerRequestEnvelope(config.SessionRequestID, identity, ServerFencingFields{SessionEpoch: 1, FenceToken: "enrollment-" + config.SessionRequestID}, payload)
+	request, err := protocol.NewServerRequestEnvelope(config.SessionRequestID, identity, protocol.ServerFencingFields{SessionEpoch: 1, FenceToken: "enrollment-" + config.SessionRequestID}, payload)
 	if err != nil {
 		return "", err
 	}

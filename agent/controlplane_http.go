@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 const maxServerResponseBytes int64 = 1 << 20
@@ -37,28 +39,28 @@ func NewHTTPControlPlane(rawURL string, client *http.Client, credentialProof str
 	return &HTTPControlPlane{baseURL: parsed, client: client, credentialProof: credentialProof}, nil
 }
 
-func (c *HTTPControlPlane) Do(ctx context.Context, path string, request ServerRequestEnvelope) (ServerResponseEnvelope, error) {
+func (c *HTTPControlPlane) Do(ctx context.Context, path string, request protocol.ServerRequestEnvelope) (protocol.ServerResponseEnvelope, error) {
 	return c.DoWithHeaders(ctx, path, request, HTTPControlPlaneRequestHeaders{})
 }
 
 // DoServerRequest lets the signed server client send through this control plane.
-func (c *HTTPControlPlane) DoServerRequest(ctx context.Context, path string, request ServerRequestEnvelope) (ServerResponseEnvelope, error) {
+func (c *HTTPControlPlane) DoServerRequest(ctx context.Context, path string, request protocol.ServerRequestEnvelope) (protocol.ServerResponseEnvelope, error) {
 	return c.Do(ctx, path, request)
 }
 
-func (c *HTTPControlPlane) DoWithHeaders(ctx context.Context, path string, request ServerRequestEnvelope, extra HTTPControlPlaneRequestHeaders) (ServerResponseEnvelope, error) {
+func (c *HTTPControlPlane) DoWithHeaders(ctx context.Context, path string, request protocol.ServerRequestEnvelope, extra HTTPControlPlaneRequestHeaders) (protocol.ServerResponseEnvelope, error) {
 	if c == nil || c.baseURL == nil || !strings.HasPrefix(path, "/") {
-		return ServerResponseEnvelope{}, errors.New("invalid control-plane client or path")
+		return protocol.ServerResponseEnvelope{}, errors.New("invalid control-plane client or path")
 	}
 	endpoint := *c.baseURL
 	endpoint.Path = strings.TrimRight(c.baseURL.Path, "/") + path
 	body, err := json.Marshal(request)
 	if err != nil {
-		return ServerResponseEnvelope{}, err
+		return protocol.ServerResponseEnvelope{}, err
 	}
 	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return ServerResponseEnvelope{}, err
+		return protocol.ServerResponseEnvelope{}, err
 	}
 	httpRequest.Header.Set("content-type", "application/json")
 	if c.credentialProof != "" {
@@ -72,15 +74,15 @@ func (c *HTTPControlPlane) DoWithHeaders(ctx context.Context, path string, reque
 	}
 	response, err := c.client.Do(httpRequest)
 	if err != nil {
-		return ServerResponseEnvelope{}, err
+		return protocol.ServerResponseEnvelope{}, err
 	}
 	defer func() { _ = response.Body.Close() }()
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxServerResponseBytes+1))
 	if err != nil {
-		return ServerResponseEnvelope{}, err
+		return protocol.ServerResponseEnvelope{}, err
 	}
 	if int64(len(responseBody)) > maxServerResponseBytes {
-		return ServerResponseEnvelope{}, errors.New("control-plane response is too large")
+		return protocol.ServerResponseEnvelope{}, errors.New("control-plane response is too large")
 	}
 	return decodeControlPlaneResponse(response, responseBody, request)
 }

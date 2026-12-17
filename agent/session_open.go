@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/forkhorizon/ci-scope/agent/protocol"
 )
 
 func (s *SessionLifecycle) Open(ctx context.Context) (SessionInfo, error) {
@@ -31,13 +33,13 @@ func (s *SessionLifecycle) Open(ctx context.Context) (SessionInfo, error) {
 	return s.currentInfo(), nil
 }
 
-func (s *SessionLifecycle) openRequest() (ServerRequestEnvelope, bool, error) {
+func (s *SessionLifecycle) openRequest() (protocol.ServerRequestEnvelope, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.open {
-		return ServerRequestEnvelope{}, true, nil
+		return protocol.ServerRequestEnvelope{}, true, nil
 	}
-	identity := ServerMachineIdentity{
+	identity := protocol.ServerMachineIdentity{
 		MachineID: s.config.MachineID, BootID: s.config.BootID,
 		AgentInstanceID: s.config.AgentInstanceID, CredentialID: s.config.CredentialID,
 		SessionRequestID: s.config.SessionRequestID,
@@ -48,14 +50,14 @@ func (s *SessionLifecycle) openRequest() (ServerRequestEnvelope, bool, error) {
 		"sessionRequestId": s.config.SessionRequestID, "sessionId": s.config.SessionID,
 		"hardware": readHardware(),
 	}
-	request, err := NewServerRequestEnvelope(
+	request, err := protocol.NewServerRequestEnvelope(
 		s.config.SessionRequestID, identity,
-		ServerFencingFields{SessionEpoch: 1, FenceToken: "bootstrap-" + s.config.SessionRequestID}, payload,
+		protocol.ServerFencingFields{SessionEpoch: 1, FenceToken: "bootstrap-" + s.config.SessionRequestID}, payload,
 	)
 	return request, false, err
 }
 
-func (s *SessionLifecycle) acceptOpenResponse(response ServerResponseEnvelope) error {
+func (s *SessionLifecycle) acceptOpenResponse(response protocol.ServerResponseEnvelope) error {
 	if response.Outcome != "accepted" && response.Outcome != "completed" {
 		return fmt.Errorf("session.open returned %s", response.Outcome)
 	}
@@ -71,12 +73,12 @@ func (s *SessionLifecycle) acceptOpenResponse(response ServerResponseEnvelope) e
 		return errors.New("session.open response omitted assigned fencing context")
 	}
 	s.mu.Lock()
-	s.identity = ServerMachineIdentity{
+	s.identity = protocol.ServerMachineIdentity{
 		MachineID: s.config.MachineID, BootID: s.config.BootID,
 		AgentInstanceID: s.config.AgentInstanceID, CredentialID: s.config.CredentialID,
 		SessionRequestID: s.config.SessionRequestID, SessionID: metadata.SessionID,
 	}
-	s.fencing = ServerFencingFields{SessionEpoch: metadata.SessionEpoch, FenceToken: metadata.FenceToken}
+	s.fencing = protocol.ServerFencingFields{SessionEpoch: metadata.SessionEpoch, FenceToken: metadata.FenceToken}
 	s.revision = response.ServerRevision
 	s.open = true
 	s.mu.Unlock()
