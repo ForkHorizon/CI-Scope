@@ -27,7 +27,7 @@ type gateLease struct{ jobID, leaseID string }
 
 type localGateServer interface {
 	Claim(ctx context.Context, leaseID string) (*LocalGateJob, error)
-	Heartbeat(ctx context.Context, requestID, jobID, leaseID, activity string, checks []CheckProgress) (bool, error)
+	Heartbeat(ctx context.Context, requestID, jobID, leaseID string, progress GateProgress) (bool, error)
 	Complete(ctx context.Context, jobID, leaseID string, report LocalGateReport) error
 }
 
@@ -116,7 +116,7 @@ func (w *LocalGateWorker) heartbeat(ctx context.Context, stop context.CancelFunc
 			continue
 		}
 		activity, checks := progress.Snapshot()
-		cancel, err := w.Server.Heartbeat(ctx, requestID, lease.jobID, lease.leaseID, activity, checks)
+		cancel, err := w.Server.Heartbeat(ctx, requestID, lease.jobID, lease.leaseID, GateProgress{Activity: activity, Checks: checks})
 		if err == nil && cancel {
 			cancelled.Store(true)
 			stop()
