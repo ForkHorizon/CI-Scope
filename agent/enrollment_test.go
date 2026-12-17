@@ -36,3 +36,10 @@ func TestEnrollDeviceUsesIssuerHeaderAndDoesNotRequireSessionCredentialProof(t *
 		t.Fatalf("enrollment result = %q, error = %v", credentialID, err)
 	}
 }
+
+func writeSessionResponse(writer http.ResponseWriter, request protocol.ServerRequestEnvelope, revision uint64, payload any) {
+	bytes, _ := json.Marshal(payload)
+	writer.Header().Set("content-type", "application/json")
+	writer.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(writer).Encode(protocol.ServerResponseEnvelope{ProtocolVersion: protocol.ServerProtocolVersion, RequestID: request.RequestID, OperationID: request.RequestID, ServerRevision: revision, Outcome: "accepted", RetryAfterMs: nil, Payload: bytes})
+}
