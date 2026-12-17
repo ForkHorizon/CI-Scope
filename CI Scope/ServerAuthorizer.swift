@@ -31,7 +31,8 @@ enum ServerAuthorizer {
     /// SSH address of the website server (`user@host`). Not stored in source: set the `CI_SCOPE_WEB_SSH_HOST`
     /// environment variable or `defaults write com.ForkHorizon.CI-Scope serverSSHHost user@host`.
     static var host: String? {
-        let configured = ProcessInfo.processInfo.environment["CI_SCOPE_WEB_SSH_HOST"]
+        let configured =
+            ProcessInfo.processInfo.environment["CI_SCOPE_WEB_SSH_HOST"]
             ?? UserDefaults.standard.string(forKey: "serverSSHHost")
         guard let value = configured?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
         return value
@@ -71,7 +72,8 @@ enum ServerAuthorizer {
 
     /// `host:port` when the server's SSH port doesn't answer at all (a network that blocks SSH), nil when it does.
     private static func blockedSSHAddress(_ host: String) async -> String? {
-        let probe = "set -- $(ssh -G \(quoted(host)) 2>/dev/null | awk '/^hostname /{h=$2} /^port /{p=$2} END{print h, p}'); nc -z -G 4 \"$1\" \"$2\" >/dev/null 2>&1 || echo \"$1:$2\""
+        let probe =
+            "set -- $(ssh -G \(quoted(host)) 2>/dev/null | awk '/^hostname /{h=$2} /^port /{p=$2} END{print h, p}'); nc -z -G 4 \"$1\" \"$2\" >/dev/null 2>&1 || echo \"$1:$2\""
         let result = await ShellClient.run(probe, timeout: 10, config: DashboardConfig())
         let address = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         return address.isEmpty || address == ":" ? nil : address

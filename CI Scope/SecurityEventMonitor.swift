@@ -13,7 +13,8 @@ final class SecurityEventMonitor: ObservableObject {
         try await ServerAuthorizer.adminLogin(reason: reason)
     }
     var notify: (SecurityEvent) -> Void = { event in
-        ToastCenter.shared.post(Toast(kind: .alert, title: event.title, detail: "\(event.repository) · \(event.detail)", destination: .alerts))
+        ToastCenter.shared.post(
+            Toast(kind: .alert, title: event.title, detail: "\(event.repository) · \(event.detail)", destination: .alerts))
     }
 
     private var seen: Set<Int> = []

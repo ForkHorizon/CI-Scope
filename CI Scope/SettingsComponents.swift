@@ -56,7 +56,10 @@ private struct NothingField: ViewModifier {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(NothingTheme.panel, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(focused ? NothingTheme.ink : (hovering ? NothingTheme.lineStrong : NothingTheme.line), lineWidth: 1))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10).stroke(
+                    focused ? NothingTheme.ink : (hovering ? NothingTheme.lineStrong : NothingTheme.line), lineWidth: 1)
+            )
             .shadow(color: Color.white.opacity(focused ? 0.12 : 0), radius: 6)
             .onHover { hovering = $0 }
             .animation(.smooth(duration: 0.18), value: hovering)
