@@ -1,4 +1,4 @@
-package agent
+package session
 
 import "github.com/forkhorizon/ci-scope/agent/protocol"
 
