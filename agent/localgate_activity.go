@@ -108,8 +108,12 @@ func (p *jobProgress) apply(event gateEvent) {
 		index = len(p.checks) - 1
 	}
 	state := event.State
-	if state == "" {
+	switch state {
+	case "":
 		state = "running"
+	case "skipped":
+		// The server refuses a heartbeat with any other state, and a skipped check fails the run like a failed one.
+		state = "failed"
 	}
 	// A finished gate keeps no live detail; a running one shows the newest step it reported.
 	p.checks[index] = CheckProgress{ID: id, State: clip(state, 16)}
