@@ -153,9 +153,13 @@ func (r *GateScriptRunner) Run(ctx context.Context, job LocalGateJob) (LocalGate
 	if err != nil {
 		return LocalGateReport{}, err
 	}
-	lock, _ := r.repoLocks.LoadOrStore(job.Repository, &sync.Mutex{})
-	lock.(*sync.Mutex).Lock()
-	defer lock.(*sync.Mutex).Unlock()
+	stored, _ := r.repoLocks.LoadOrStore(job.Repository, &sync.Mutex{})
+	lock := stored.(*sync.Mutex)
+	if !lock.TryLock() {
+		reportActivity(ctx, "Waiting for an earlier run of "+job.Repository+" to stop")
+		lock.Lock()
+	}
+	defer lock.Unlock()
 	reportActivity(ctx, "Checking out "+shortSHA(job.HeadSHA)+" of "+job.Repository)
 	dir, err := r.checkout(ctx, job)
 	if err != nil {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sync/atomic"
 	"time"
 )
 
@@ -20,6 +19,15 @@ const (
 	localGateRetryFirst   = 2 * time.Second
 	localGateRetryWait    = 30 * time.Second
 	localGateCompleteWait = 30 * time.Second
+	// How long the server keeps a job for an agent it does not hear from (60_000 in CI-Scope-Web's
+	// runner-pool-local-gate-methods.ts); after that it queues the job again and refuses this run's report.
+	localGateLease = 60 * time.Second
+)
+
+// Why a run was stopped before it finished.
+var (
+	errRunCancelled = errors.New("the server cancelled the run")
+	errLeaseLost    = errors.New("no heartbeat was accepted for longer than the lease (the Mac slept or was offline): stopped the run, the server queues the job again")
 )
 
 // gateLease names the lease a heartbeat extends.
@@ -61,23 +69,27 @@ func (w *LocalGateWorker) RunOnce(ctx context.Context) (bool, error) {
 	if err != nil || job == nil {
 		return false, err
 	}
-	runCtx, stop := context.WithCancel(ctx)
-	defer stop()
-	var cancelled atomic.Bool
+	runCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	heartbeatDone := make(chan struct{})
 	progress := newJobProgress()
 	go func() {
 		defer close(heartbeatDone)
-		w.heartbeat(runCtx, stop, gateLease{job.ID, leaseID}, &cancelled, progress)
+		w.heartbeat(runCtx, stop, gateLease{job.ID, leaseID}, progress)
 	}()
 	report, runErr := w.Runner.Run(withProgress(runCtx, progress), *job)
-	stop()
+	stop(nil)
 	<-heartbeatDone
-	if ctx.Err() != nil && !cancelled.Load() {
+	cause := context.Cause(runCtx)
+	if errors.Is(cause, errLeaseLost) {
+		return true, fmt.Errorf("%s: %w", job.ID, errLeaseLost)
+	}
+	cancelled := errors.Is(cause, errRunCancelled)
+	if ctx.Err() != nil && !cancelled {
 		// The agent is shutting down: leave the lease to expire so the server queues the job again.
 		return true, ctx.Err()
 	}
-	return true, w.complete(ctx, job.ID, leaseID, w.finalReport(report, runErr, cancelled.Load()))
+	return true, w.complete(ctx, job.ID, leaseID, w.finalReport(report, runErr, cancelled))
 }
 
 type capabilityClaimer interface {
@@ -91,10 +103,12 @@ func (w *LocalGateWorker) claim(ctx context.Context, leaseID string) (*LocalGate
 	return w.Server.Claim(ctx, leaseID)
 }
 
-func (w *LocalGateWorker) heartbeat(ctx context.Context, stop context.CancelFunc, lease gateLease, cancelled *atomic.Bool, progress *jobProgress) {
+func (w *LocalGateWorker) heartbeat(ctx context.Context, stop context.CancelCauseFunc, lease gateLease, progress *jobProgress) {
 	ticker := time.NewTicker(w.HeartbeatEvery)
 	defer ticker.Stop()
 	var last time.Time
+	// Round(0) drops the monotonic clock, which stands still while the Mac sleeps; the server's lease does not.
+	confirmed := w.now().Round(0)
 	for {
 		select {
 		case <-ctx.Done():
@@ -117,9 +131,15 @@ func (w *LocalGateWorker) heartbeat(ctx context.Context, stop context.CancelFunc
 		}
 		activity, checks := progress.Snapshot()
 		cancel, err := w.Server.Heartbeat(ctx, requestID, lease.jobID, lease.leaseID, GateProgress{Activity: activity, Checks: checks})
-		if err == nil && cancel {
-			cancelled.Store(true)
-			stop()
+		switch now := w.now().Round(0); {
+		case err == nil && cancel:
+			stop(errRunCancelled)
+			return
+		case err == nil:
+			confirmed = now
+		case now.Sub(confirmed) >= localGateLease:
+			// Going on would hold this slot and the repository's checkout for a report the server refuses.
+			stop(errLeaseLost)
 			return
 		}
 	}
