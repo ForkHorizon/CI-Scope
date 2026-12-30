@@ -51,6 +51,13 @@ arguments, logs, or the Agent state directory.
 Optional timing controls are `CI_SCOPE_HEARTBEAT_INTERVAL_MS` (1 second to 24
 hours) and `CI_SCOPE_HTTP_TIMEOUT_MS` (100 milliseconds to 5 minutes).
 
+The agent takes jobs only while the Mac may work: lid open (or closed on AC power
+with an external display), enough battery, not too hot. The one setting is
+`CI_SCOPE_BATTERY_MIN_PERCENT` (5 to 95, default 30). The current state is in
+`$CI_SCOPE_STATE_ROOT/machine-state.json`; `go run ./cmd/ci-scope-signals` prints
+the signals as they change. The signals need a macOS build with cgo; any other
+build never takes a job.
+
 The macOS launchd template and renderer are in
 `watchdog/launchd/com.forkhorizon.ci-scope.agent.plist.tmpl` and
 `watchdog/launchd/render-agent-plist.sh`. The renderer writes only non-secret
