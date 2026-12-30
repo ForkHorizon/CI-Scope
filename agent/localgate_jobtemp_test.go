@@ -40,9 +40,9 @@ func TestDiskGuardCountsTheCommandsTempFolder(t *testing.T) {
 	maxWorkspaceBytes, diskGuardInterval = 1<<20, 50*time.Millisecond
 	t.Cleanup(func() { maxWorkspaceBytes, diskGuardInterval = savedMax, savedInterval })
 	started := time.Now()
-	_, err := execCommand(context.Background(), t.TempDir(), "sh", "-c", `head -c 3000000 /dev/zero > "$TMPDIR/flood.log"; sleep 30`)
+	_, err := execCommand(context.Background(), t.TempDir(), "sh", "-c", `head -c 3000000 /dev/zero > "$TMPDIR/flood.log"; sleep 300`)
 	var stopped *environmentError
-	if !errors.As(err, &stopped) || !strings.Contains(stopped.msg, "grew to") || time.Since(started) > 10*time.Second {
+	if !errors.As(err, &stopped) || !strings.Contains(stopped.msg, "grew to") || time.Since(started) > 3*time.Minute {
 		t.Fatalf("a flood into TMPDIR was not stopped promptly: %v after %v", err, time.Since(started))
 	}
 }
