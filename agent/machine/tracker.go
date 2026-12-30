@@ -31,6 +31,8 @@ type State struct {
 	Decision Decision
 	// Since is the last change of mode or reason.
 	Since time.Time
+	// Decided is false until the source has given its first reading or failed; the decision is then a stand-in.
+	Decided bool
 }
 
 // Tracker owns the state. Its methods may be called from any goroutine.
@@ -58,7 +60,8 @@ func NewTracker(source Source, settings Settings) *Tracker {
 	return t
 }
 
-// Watch returns the state and a channel that is closed at the next change of the mode, the reason or MayKeepAwake.
+// Watch returns the state and a channel that is closed at the first decision and at every
+// change of the mode, the reason or MayKeepAwake after it.
 func (t *Tracker) Watch() (State, <-chan struct{}) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -155,12 +158,12 @@ func (t *Tracker) update(s Signals, problem string, kick chan<- struct{}) {
 		decision.Detail = problem
 	}
 	turned := decision.Mode != before.Decision.Mode || decision.Reason != before.Decision.Reason
-	state := State{Signals: s, Decision: decision, Since: before.Since}
+	state := State{Signals: s, Decision: decision, Since: before.Since, Decided: true}
 	if turned {
 		state.Since = time.Now()
 	}
 	t.state = state
-	if turned || decision.MayKeepAwake != before.Decision.MayKeepAwake {
+	if first || turned || decision.MayKeepAwake != before.Decision.MayKeepAwake {
 		close(t.changed)
 		t.changed = make(chan struct{})
 	}

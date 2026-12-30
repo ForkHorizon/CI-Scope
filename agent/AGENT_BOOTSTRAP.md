@@ -58,6 +58,13 @@ with an external display), enough battery, not too hot. The one setting is
 the signals as they change. The signals need a macOS build with cgo; any other
 build never takes a job.
 
+When the Mac may not work any more, the agent stops its running jobs within 2 s and
+gives them back to the server; a release build ends as failed. Known limit: a
+process whose parents have all ended, in a group and session with no leader left, is
+not found and runs on. A sync of the shared ci-gates checkout is let finish (at most
+5 s); one that is cut short all the same is repaired by the next job, which is why
+`.git/ci-scope-sync` may exist in that checkout.
+
 The macOS launchd template and renderer are in
 `watchdog/launchd/com.forkhorizon.ci-scope.agent.plist.tmpl` and
 `watchdog/launchd/render-agent-plist.sh`. The renderer writes only non-secret

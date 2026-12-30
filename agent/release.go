@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,6 +23,8 @@ const (
 	releaseIdleWait = 15 * time.Second
 	// Well inside the server's two-hour lease, so the agent always reports before the server gives up on it.
 	releaseRunLimit = 100 * time.Minute
+	// RELEASE_LEASE_MS of CI-Scope-Web: after it the server fails a release nobody reported.
+	releaseLease = 2 * time.Hour
 )
 
 // ReleaseJob is one pushed tag to build and publish.
@@ -96,9 +99,13 @@ type ReleaseWorker struct {
 	WorkspaceRoot string
 	// MayClaim, when set, is asked right before every claim; on false (with the reason) no claim is sent.
 	MayClaim func(ctx context.Context) (bool, string)
-	run      commandRunner
-	publish  publishFunc
-	newID    func(prefix string) (string, error)
+	// Pause, when set, stops a release build and holds back claims while the Mac may not work.
+	Pause   *Pauser
+	run     commandRunner
+	publish publishFunc
+	newID   func(prefix string) (string, error)
+	// owed is the report of a stopped build that did not reach the server.
+	owed *stoppedRelease
 }
 
 func NewReleaseWorker(server releaseServer, workspaceRoot string) *ReleaseWorker {
@@ -108,12 +115,18 @@ func NewReleaseWorker(server releaseServer, workspaceRoot string) *ReleaseWorker
 // Loop processes releases until ctx ends.
 func (w *ReleaseWorker) Loop(ctx context.Context) {
 	retry := time.Duration(0)
-	for ctx.Err() == nil {
+	for w.Pause.waitWork(ctx) {
+		turn := w.Pause.currentTurn()
+		w.payOwed(ctx)
 		found, err := w.RunOnce(ctx)
 		wait := releaseIdleWait
 		switch {
+		case errors.Is(err, errJobReturned):
+			retry = 0
 		case err != nil:
-			log.Printf("release worker: %v", err)
+			if !w.Pause.Quiet() {
+				log.Printf("release worker: %v", err)
+			}
 			retry = nextRetryWait(retry)
 			wait = retry
 		case found:
@@ -121,10 +134,8 @@ func (w *ReleaseWorker) Loop(ctx context.Context) {
 		default:
 			retry = 0
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
+		if w.Pause.rest(ctx, wait, turn) {
+			retry = 0
 		}
 	}
 }
@@ -140,14 +151,27 @@ func (w *ReleaseWorker) RunOnce(ctx context.Context) (bool, error) {
 			return false, nil
 		}
 	}
-	job, err := w.Server.Claim(ctx, leaseID)
+	claim, ok := w.Pause.beginClaim(ctx)
+	if !ok {
+		return false, nil
+	}
+	job, err := w.Server.Claim(claim.ctx, leaseID)
+	active := claim.end(err == nil && job != nil, true)
+	defer active.end()
 	if err != nil || job == nil {
 		return false, err
 	}
+	if paused := active.pausedRun(); paused != nil {
+		return true, w.reportStopped(ctx, stoppedRelease{job.ID, leaseID, paused, time.Now()})
+	}
 	log.Printf("release worker: building %s %s", job.Repository, job.Tag)
-	runCtx, cancel := context.WithTimeout(ctx, releaseRunLimit)
+	runCtx, cancel := context.WithTimeout(active.ctx, releaseRunLimit)
 	summary, runErr := w.release(runCtx, *job, leaseID)
+	paused, stopped := errors.AsType[*pausedRun](context.Cause(runCtx))
 	cancel()
+	if runErr != nil && stopped {
+		return true, w.reportStopped(ctx, stoppedRelease{job.ID, leaseID, paused, time.Now()})
+	}
 	status := "succeeded"
 	if runErr != nil {
 		status, summary = "failed", clipEnds(runErr.Error(), localGateMaxSummary)
@@ -203,9 +227,11 @@ func (w *ReleaseWorker) checkout(ctx context.Context, job ReleaseJob) (string, e
 			return "", err
 		}
 		if out, err := w.run(ctx, dir, "git", "clone", "--no-checkout", "https://github.com/"+job.Repository+".git", "."); err != nil {
+			dropGitDir(dir)
 			return "", fmt.Errorf("clone failed: %s", clip(string(out), 200))
 		}
 	}
+	dropGitLocks(ctx, dir)
 	ref := "refs/tags/" + job.Tag
 	if out, err := w.run(ctx, dir, "git", "fetch", "--quiet", "--force", "origin", "+"+ref+":"+ref); err != nil {
 		return "", fmt.Errorf("git fetch failed: %s", clip(string(out), 200))
@@ -251,7 +277,10 @@ func ghPublish(ctx context.Context, dir string, job ReleaseJob, token string, fi
 		command := exec.CommandContext(ctx, path, arguments...)
 		command.Dir = dir
 		command.Env = append(gateEnvironment(), "GH_TOKEN="+token, "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
-		return command.CombinedOutput()
+		var output bytes.Buffer
+		command.Stdout, command.Stderr = &output, &output
+		err = runStoppable(ctx, command)
+		return output.Bytes(), err
 	}
 	output, err := gh(append([]string{"release", "create", job.Tag, "--repo", job.Repository, "--verify-tag", "--generate-notes", "--title", job.Tag}, files...)...)
 	if err != nil && strings.Contains(string(output), "already exists") {

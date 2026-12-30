@@ -150,8 +150,12 @@ func runLoop(ctx context.Context, config bootstrap.BootstrapConfig, lifecycle *s
 				return err
 			})
 		case <-ticker.C:
+			if machinePause.Quiet() {
+				// The lid is closed: no call at all. Sessions do not go stale on the server.
+				continue
+			}
 			heartbeatContext, cancel := context.WithTimeout(ctx, config.HTTPTimeout)
-			if _, err := lifecycle.Heartbeat(heartbeatContext); err != nil {
+			if _, err := lifecycle.Heartbeat(heartbeatContext); err != nil && !machinePause.Quiet() {
 				log.Printf("session heartbeat failed: %v", err)
 			}
 			cancel()

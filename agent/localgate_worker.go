@@ -53,8 +53,10 @@ type LocalGateWorker struct {
 	Capabilities []string
 	// MayClaim, when set, is asked right before every claim; on false (with the reason) no claim is sent.
 	MayClaim func(ctx context.Context) (bool, string)
-	newID    func(prefix string) (string, error)
-	now      func() time.Time
+	// Pause, when set, stops and gives back the running job and holds back claims while the Mac may not work.
+	Pause *Pauser
+	newID func(prefix string) (string, error)
+	now   func() time.Time
 }
 
 func NewLocalGateWorker(server localGateServer, runner LocalGateRunner) *LocalGateWorker {
@@ -72,11 +74,26 @@ func (w *LocalGateWorker) RunOnce(ctx context.Context) (bool, error) {
 			return false, nil
 		}
 	}
-	job, err := w.claim(ctx, leaseID)
+	claim, ok := w.Pause.beginClaim(ctx)
+	if !ok {
+		return false, nil
+	}
+	job, err := w.claim(claim.ctx, leaseID)
+	active := claim.end(err == nil && job != nil, false)
+	defer active.end()
 	if err != nil || job == nil {
 		return false, err
 	}
-	runCtx, stop := context.WithCancelCause(ctx)
+	return true, w.process(ctx, active, *job, leaseID)
+}
+
+// process runs a claimed job and ends it on the server in exactly one way: complete, give back, or let the lease run out.
+func (w *LocalGateWorker) process(ctx context.Context, active *activeJob, job LocalGateJob, leaseID string) error {
+	if paused := active.pausedRun(); paused != nil {
+		w.Pause.giveBack(ctx, job.ID, leaseID, paused)
+		return errJobReturned
+	}
+	runCtx, stop := context.WithCancelCause(active.ctx)
 	defer stop(nil)
 	heartbeatDone := make(chan struct{})
 	progress := newJobProgress()
@@ -84,19 +101,24 @@ func (w *LocalGateWorker) RunOnce(ctx context.Context) (bool, error) {
 		defer close(heartbeatDone)
 		w.heartbeat(runCtx, stop, gateLease{job.ID, leaseID}, progress)
 	}()
-	report, runErr := w.Runner.Run(withProgress(runCtx, progress), *job)
+	report, runErr := w.Runner.Run(withProgress(runCtx, progress), job)
 	stop(nil)
 	<-heartbeatDone
 	cause := context.Cause(runCtx)
+	if paused, ok := errors.AsType[*pausedRun](cause); ok {
+		// Also a run that ended just then: a verdict of a run that was being stopped is worth nothing.
+		w.Pause.giveBack(ctx, job.ID, leaseID, paused)
+		return errJobReturned
+	}
 	if errors.Is(cause, errLeaseLost) {
-		return true, fmt.Errorf("%s: %w", job.ID, errLeaseLost)
+		return fmt.Errorf("%s: %w", job.ID, errLeaseLost)
 	}
 	cancelled := errors.Is(cause, errRunCancelled)
 	if ctx.Err() != nil && !cancelled {
 		// The agent is shutting down: leave the lease to expire so the server queues the job again.
-		return true, ctx.Err()
+		return ctx.Err()
 	}
-	return true, w.complete(ctx, job.ID, leaseID, w.finalReport(report, runErr, cancelled))
+	return w.complete(ctx, job.ID, leaseID, w.finalReport(report, runErr, cancelled))
 }
 
 type capabilityClaimer interface {
@@ -177,12 +199,18 @@ func (w *LocalGateWorker) complete(ctx context.Context, jobID, leaseID string, r
 // Loop processes jobs until ctx ends, waiting when the queue is empty and backing off on errors.
 func (w *LocalGateWorker) Loop(ctx context.Context) {
 	retry := time.Duration(0)
-	for ctx.Err() == nil {
+	for w.Pause.waitWork(ctx) {
+		turn := w.Pause.currentTurn()
 		found, err := w.RunOnce(ctx)
 		wait := time.Duration(0)
 		switch {
+		case errors.Is(err, errJobReturned):
+			retry = 0
+			wait = localGateIdleWait
 		case err != nil:
-			log.Printf("local gate worker: %v", err)
+			if !w.Pause.Quiet() {
+				log.Printf("local gate worker: %v", err)
+			}
 			retry = nextRetryWait(retry)
 			wait = retry
 		case !found:
@@ -192,10 +220,8 @@ func (w *LocalGateWorker) Loop(ctx context.Context) {
 			retry = 0
 			log.Printf("local gate worker: finished a job")
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
+		if w.Pause.rest(ctx, wait, turn) {
+			retry = 0
 		}
 	}
 }

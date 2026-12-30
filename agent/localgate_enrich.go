@@ -180,12 +180,13 @@ func askCodex(ctx context.Context, binary, prompt string) (string, error) {
 	cmd := exec.CommandContext(ctx, binary, "exec", "--ephemeral", "--skip-git-repo-check", "--ignore-rules", "-s", "read-only",
 		"-C", dir, "-c", `model="`+enrichCodexModel+`"`, "-c", `model_reasoning_effort="high"`, "--output-schema", schema, "--json", "-")
 	cmd.Stdin = strings.NewReader(prompt)
-	out, err := cmd.Output()
-	if err != nil {
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := runStoppable(ctx, cmd); err != nil {
 		return "", err
 	}
 	answer := ""
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out.String(), "\n") {
 		var event struct {
 			Type string `json:"type"`
 			Item struct {

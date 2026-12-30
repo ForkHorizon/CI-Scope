@@ -96,7 +96,7 @@ func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte,
 	command.Env = append(gateEnvironment(), "TMPDIR="+temp+"/")
 	// Its own process group, so cancelling stops the children too (a test runner, a build, a stray sleep).
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	command.Cancel = func() error { return stopGroup(command.Process.Pid) }
+	started, ended := stopOnPause(ctx, command, func() error { return stopGroup(command.Process.Pid) })
 	command.WaitDelay = gateKillGrace
 	output := &activityWriter{report: func(raw string) {
 		if p := progressFrom(ctx); p != nil {
@@ -107,11 +107,14 @@ func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte,
 	if err := command.Start(); err != nil {
 		return output.Bytes(), err
 	}
+	started()
 	stop := make(chan struct{})
 	overrun := guardDisk(command, stop, dir, temp)
 	err = command.Wait()
 	close(stop)
-	if reason := <-overrun; reason != "" {
+	ended()
+	// A paused Mac starts no clean; the next run of the repository begins with one.
+	if reason := <-overrun; reason != "" && !isPaused(ctx) {
 		cleanCheckout(dir)
 		return output.Bytes(), &environmentError{"stopped: " + reason}
 	}
@@ -207,13 +210,16 @@ func (r *GateScriptRunner) enrich(ctx context.Context, repository string, output
 }
 
 func (r *GateScriptRunner) verifyGates(ctx context.Context) error {
+	if err := r.finishGatesMove(ctx); err != nil {
+		return err
+	}
 	// The report goes to a PR check where nobody sees the agent's log: say what was found, where, and the fix.
 	head, err := r.run(ctx, r.GatesRoot, "git", "rev-parse", "HEAD")
 	if err != nil {
 		return &environmentError{fmt.Sprintf("cannot read ci-gates HEAD in %s: %s", r.GatesRoot, clip(string(head)+" "+err.Error(), 120))}
 	}
 	if got := strings.TrimSpace(string(head)); got != r.GatesSHA {
-		// Self-heal: the pin moved ahead of this checkout. Checkout without --force, so local edits are never lost.
+		// Self-heal: the pin moved ahead of this checkout. A checkout with local edits is refused, never overwritten.
 		if out, err := r.syncGates(ctx); err != nil {
 			return &environmentError{fmt.Sprintf("ci-gates in %s is at %s, expected pinned %s, and auto-sync failed: %s",
 				r.GatesRoot, shortSHA(got), shortSHA(r.GatesSHA), clip(out, 120))}
@@ -239,9 +245,11 @@ func (r *GateScriptRunner) checkout(ctx context.Context, job LocalGateJob) (stri
 			return "", err
 		}
 		if out, err := r.run(ctx, dir, "git", "clone", "--no-checkout", "https://github.com/"+job.Repository+".git", "."); err != nil {
+			dropGitDir(dir)
 			return "", &environmentError{"clone failed: " + clip(string(out), 300)}
 		}
 	}
+	dropGitLocks(ctx, dir)
 	steps := [][]string{
 		{"fetch", "--quiet", "origin", job.BaseSHA, job.HeadSHA},
 		{"checkout", "--quiet", "--detach", "--force", job.HeadSHA},
@@ -322,20 +330,6 @@ func (r *GateScriptRunner) report(output []byte, runErr error) LocalGateReport {
 type environmentError struct{ msg string }
 
 func (e *environmentError) Error() string { return e.msg }
-
-// syncGates moves the pinned ci-gates checkout to GatesSHA and confirms it landed there.
-func (r *GateScriptRunner) syncGates(ctx context.Context) (string, error) {
-	for _, step := range [][]string{{"fetch", "--quiet", "origin", r.GatesSHA}, {"checkout", "--quiet", "--detach", r.GatesSHA}} {
-		if out, err := r.run(ctx, r.GatesRoot, "git", step...); err != nil {
-			return "git " + step[0] + ": " + string(out), err
-		}
-	}
-	head, err := r.run(ctx, r.GatesRoot, "git", "rev-parse", "HEAD")
-	if err != nil || strings.TrimSpace(string(head)) != r.GatesSHA {
-		return "checkout did not land on the pinned commit", fmt.Errorf("not synced")
-	}
-	return "", nil
-}
 
 func shortSHA(sha string) string {
 	if len(sha) > 12 {
