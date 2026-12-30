@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/forkhorizon/ci-scope/agent"
+	"github.com/forkhorizon/ci-scope/agent/machine"
 )
 
 const (
@@ -43,12 +44,20 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	if err != nil {
 		return nil, err
 	}
+	// Checked here so that a wrong setting stops the agent at its start.
+	if _, err := machine.LoadSettings(os.Getenv); err != nil {
+		return nil, err
+	}
+	machineTracker = nil
 	sweepJobTemp()
 	// One runner for all loops: it holds the locks that keep parallel jobs off each other's checkouts.
 	worker, releaseWorker := newWorkers(client, releases, agent.NewGateScriptRunner(workspace, root, sha), workspace)
 	worker.Capabilities = detectCapabilities(lookPathOnSystem)
 	loopContext, cancel := context.WithCancel(ctx)
 	var loops sync.WaitGroup
+	if tracker := machineTracker; tracker != nil {
+		loops.Go(func() { tracker.Run(loopContext) })
+	}
 	for range parallel {
 		loops.Go(func() { worker.Loop(loopContext) })
 	}
@@ -60,13 +69,28 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	}, nil
 }
 
-// Replaced in tests, which must not read the real lid or clean the real /tmp.
+// Replaced in tests, which must not read the real machine or clean the real /tmp.
 var (
-	newLidCheck  = agent.NewLidGate
+	newLidCheck  = newMachineCheck
+	newSource    = machine.NewSource
 	sweepJobTemp = agent.SweepJobTemp
 )
 
-// newWorkers builds the two workers that claim jobs. They share one lid check, so a change of the lid is logged once.
+// machineTracker is the tracker behind the workers' check; startLocalGateWorker runs it. It stays nil when a test
+// replaces newLidCheck.
+var machineTracker *machine.Tracker
+
+// newMachineCheck makes the tracker of lid, power, display and heat and gives its MayClaim.
+func newMachineCheck() func(ctx context.Context) (bool, string) {
+	settings, err := machine.LoadSettings(os.Getenv)
+	if err != nil {
+		return func(context.Context) (bool, string) { return false, err.Error() }
+	}
+	machineTracker = machine.NewTracker(newSource(), settings)
+	return machineTracker.MayClaim
+}
+
+// newWorkers builds the two workers that claim jobs. They share one check, so both see the same state of the machine.
 func newWorkers(client *agent.LocalGateClient, releases *agent.ReleaseClient, runner agent.LocalGateRunner, workspace string) (*agent.LocalGateWorker, *agent.ReleaseWorker) {
 	gateWorker, releaseWorker := agent.NewLocalGateWorker(client, runner), agent.NewReleaseWorker(releases, workspace)
 	mayClaim := newLidCheck()
