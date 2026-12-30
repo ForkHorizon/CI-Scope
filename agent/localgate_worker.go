@@ -51,8 +51,10 @@ type LocalGateWorker struct {
 	HeartbeatEvery time.Duration
 	// Capabilities are the tools this device has; sent with every claim when set.
 	Capabilities []string
-	newID        func(prefix string) (string, error)
-	now          func() time.Time
+	// MayClaim, when set, is asked right before every claim; on false (with the reason) no claim is sent.
+	MayClaim func(ctx context.Context) (bool, string)
+	newID    func(prefix string) (string, error)
+	now      func() time.Time
 }
 
 func NewLocalGateWorker(server localGateServer, runner LocalGateRunner) *LocalGateWorker {
@@ -64,6 +66,11 @@ func (w *LocalGateWorker) RunOnce(ctx context.Context) (bool, error) {
 	leaseID, err := w.newID("lease")
 	if err != nil {
 		return false, err
+	}
+	if w.MayClaim != nil {
+		if may, _ := w.MayClaim(ctx); !may {
+			return false, nil
+		}
 	}
 	job, err := w.claim(ctx, leaseID)
 	if err != nil || job == nil {

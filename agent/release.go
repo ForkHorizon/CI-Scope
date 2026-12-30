@@ -94,9 +94,11 @@ type publishFunc func(ctx context.Context, dir string, job ReleaseJob, token str
 type ReleaseWorker struct {
 	Server        releaseServer
 	WorkspaceRoot string
-	run           commandRunner
-	publish       publishFunc
-	newID         func(prefix string) (string, error)
+	// MayClaim, when set, is asked right before every claim; on false (with the reason) no claim is sent.
+	MayClaim func(ctx context.Context) (bool, string)
+	run      commandRunner
+	publish  publishFunc
+	newID    func(prefix string) (string, error)
 }
 
 func NewReleaseWorker(server releaseServer, workspaceRoot string) *ReleaseWorker {
@@ -132,6 +134,11 @@ func (w *ReleaseWorker) RunOnce(ctx context.Context) (bool, error) {
 	leaseID, err := w.newID("release-lease")
 	if err != nil {
 		return false, err
+	}
+	if w.MayClaim != nil {
+		if may, _ := w.MayClaim(ctx); !may {
+			return false, nil
+		}
 	}
 	job, err := w.Server.Claim(ctx, leaseID)
 	if err != nil || job == nil {

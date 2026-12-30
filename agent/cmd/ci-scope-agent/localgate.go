@@ -43,9 +43,9 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	if err != nil {
 		return nil, err
 	}
-	agent.SweepJobTemp()
+	sweepJobTemp()
 	// One runner for all loops: it holds the locks that keep parallel jobs off each other's checkouts.
-	worker := agent.NewLocalGateWorker(client, agent.NewGateScriptRunner(workspace, root, sha))
+	worker, releaseWorker := newWorkers(client, releases, agent.NewGateScriptRunner(workspace, root, sha), workspace)
 	worker.Capabilities = detectCapabilities(lookPathOnSystem)
 	loopContext, cancel := context.WithCancel(ctx)
 	var loops sync.WaitGroup
@@ -53,11 +53,25 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 		loops.Go(func() { worker.Loop(loopContext) })
 	}
 	// Pushed v* tags of projects with a release command are built and published here too, one at a time.
-	loops.Go(func() { agent.NewReleaseWorker(releases, workspace).Loop(loopContext) })
+	loops.Go(func() { releaseWorker.Loop(loopContext) })
 	return func() {
 		cancel()
 		loops.Wait()
 	}, nil
+}
+
+// Replaced in tests, which must not read the real lid or clean the real /tmp.
+var (
+	newLidCheck  = agent.NewLidGate
+	sweepJobTemp = agent.SweepJobTemp
+)
+
+// newWorkers builds the two workers that claim jobs. They share one lid check, so a change of the lid is logged once.
+func newWorkers(client *agent.LocalGateClient, releases *agent.ReleaseClient, runner agent.LocalGateRunner, workspace string) (*agent.LocalGateWorker, *agent.ReleaseWorker) {
+	gateWorker, releaseWorker := agent.NewLocalGateWorker(client, runner), agent.NewReleaseWorker(releases, workspace)
+	mayClaim := newLidCheck()
+	gateWorker.MayClaim, releaseWorker.MayClaim = mayClaim, mayClaim
+	return gateWorker, releaseWorker
 }
 
 func gateParallel(value string) (int, error) {
