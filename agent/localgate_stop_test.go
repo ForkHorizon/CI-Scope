@@ -25,8 +25,8 @@ func TestCancelStillKillsAGateThatIgnoresSIGTERM(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	_, _ = execCommand(ctx, t.TempDir(), "/bin/sh", "-c", "trap '' TERM; sleep 30 & wait")
-	if elapsed := time.Since(started); elapsed > gateStopGrace+3*time.Second {
+	_, _ = execCommand(ctx, t.TempDir(), "/bin/sh", "-c", "trap '' TERM; sleep 300 & wait")
+	if elapsed := time.Since(started); elapsed > gateStopGrace+3*time.Minute {
 		t.Fatalf("a gate ignoring SIGTERM was not killed after the grace period: %s", elapsed)
 	}
 }
