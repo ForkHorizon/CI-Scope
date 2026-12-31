@@ -34,4 +34,6 @@ type LocalGateReport struct {
 	ConfigVersion int `json:"configVersion,omitempty"`
 	// Environment marks a failure of the agent's machine, not of the pull request: the code was never checked.
 	Environment bool `json:"environment,omitempty"`
+	// Thermal is the most heat of this machine during the run; nil when it could not be read.
+	Thermal *LocalGateThermal `json:"thermal,omitempty"`
 }

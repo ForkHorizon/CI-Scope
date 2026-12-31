@@ -1,4 +1,4 @@
-// The settings of the machine state: the battery minimum and where the state file goes.
+// The settings of the machine state: the battery minimum, the heat limits and where the state file goes.
 package machine
 
 import (
@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// EnvBatteryMin is the only setting that takes part in a decision.
+	// EnvBatteryMin is the charge at which work on battery stops.
 	EnvBatteryMin = "CI_SCOPE_BATTERY_MIN_PERCENT"
 	envStateRoot  = "CI_SCOPE_STATE_ROOT"
 
@@ -22,11 +22,26 @@ const (
 // Settings are fixed for the life of the process.
 type Settings struct {
 	BatteryMinPercent int
+	// Heat holds the temperature limits; NewTracker takes the defaults for invalid ones.
+	Heat HeatLimits
 	// StateFile is where the state is written for the app; empty writes none.
 	StateFile string
 }
 
-// LoadSettings reads the settings from the environment.
+// Load reads all settings from the environment.
+func Load(getenv func(string) string) (Settings, error) {
+	settings, err := LoadSettings(getenv)
+	if err != nil {
+		return Settings{}, err
+	}
+	settings.Heat, err = loadHeatLimits(getenv)
+	if err != nil {
+		return Settings{}, err
+	}
+	return settings, nil
+}
+
+// LoadSettings reads the settings without the heat limits.
 func LoadSettings(getenv func(string) string) (Settings, error) {
 	settings := Settings{BatteryMinPercent: defaultBatteryMin}
 	if value := getenv(EnvBatteryMin); value != "" {

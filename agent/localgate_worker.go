@@ -55,6 +55,8 @@ type LocalGateWorker struct {
 	MayClaim func(ctx context.Context) (bool, string)
 	// Pause, when set, stops and gives back the running job and holds back claims while the Mac may not work.
 	Pause *Pauser
+	// Heat, when set, gives each report the most heat seen during its run.
+	Heat  heatRecorder
 	newID func(prefix string) (string, error)
 	now   func() time.Time
 }
@@ -102,7 +104,9 @@ func (w *LocalGateWorker) process(ctx context.Context, active *activeJob, job Lo
 		defer close(heartbeatDone)
 		w.heartbeat(runCtx, stop, gateLease{job.ID, leaseID}, progress)
 	}()
+	stopHeat := w.recordHeat()
 	report, runErr := w.Runner.Run(withProgress(runCtx, progress), job)
+	thermal := stopHeat()
 	stop(nil)
 	<-heartbeatDone
 	cause := context.Cause(runCtx)
@@ -119,7 +123,9 @@ func (w *LocalGateWorker) process(ctx context.Context, active *activeJob, job Lo
 		// The agent is shutting down: leave the lease to expire so the server queues the job again.
 		return ctx.Err()
 	}
-	return w.complete(ctx, job.ID, leaseID, w.finalReport(report, runErr, cancelled))
+	final := w.finalReport(report, runErr, cancelled)
+	final.Thermal = thermal
+	return w.complete(ctx, job.ID, leaseID, final)
 }
 
 type capabilityClaimer interface {

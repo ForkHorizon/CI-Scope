@@ -45,7 +45,7 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 		return nil, err
 	}
 	// Checked here so that a wrong setting stops the agent at its start.
-	if _, err := machine.LoadSettings(os.Getenv); err != nil {
+	if _, err := machine.Load(os.Getenv); err != nil {
 		return nil, err
 	}
 	machineTracker, machinePause = nil, nil
@@ -58,6 +58,7 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	if tracker := machineTracker; tracker != nil {
 		pause := agent.NewPauser(tracker, client)
 		machinePause, worker.Pause, releaseWorker.Pause = pause, pause, pause
+		worker.Heat = tracker
 		loops.Go(func() { tracker.Run(loopContext) })
 		loops.Go(func() { pause.Run(loopContext) })
 		if mac := tracker.Mac(); mac != nil {
@@ -91,7 +92,7 @@ var machinePause *agent.Pauser
 
 // newMachineCheck makes the tracker of lid, power, display and heat and gives its MayClaim.
 func newMachineCheck() func(ctx context.Context) (bool, string) {
-	settings, err := machine.LoadSettings(os.Getenv)
+	settings, err := machine.Load(os.Getenv)
 	if err != nil {
 		return func(context.Context) (bool, string) { return false, err.Error() }
 	}

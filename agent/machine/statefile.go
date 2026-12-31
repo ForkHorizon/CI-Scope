@@ -40,8 +40,10 @@ func (s State) Encode(batteryMinPercent int, now time.Time) ([]byte, error) {
 		Version: 1, UpdatedAt: now.UnixMilli(), Since: s.Since.UnixMilli(),
 		Mode: s.Decision.Mode, Reason: s.Decision.Reason, Detail: s.Decision.Detail,
 		Lid: s.Signals.Lid, Power: s.Signals.Power, ThermalLevel: s.Signals.Thermal,
-		// Temperatures (hottestC, sensors) come with task 047.
 		Sensors: "unavailable", KeepAwake: s.KeepAwake, BatteryMinPercent: batteryMinPercent,
+	}
+	if s.HottestC > 0 {
+		file.HottestC, file.Sensors = &s.HottestC, "ok"
 	}
 	if percentKnown(s.Signals) {
 		file.BatteryPercent = &s.Signals.BatteryPercent
