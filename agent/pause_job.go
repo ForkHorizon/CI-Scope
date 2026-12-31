@@ -18,6 +18,8 @@ type activeJob struct {
 	pauser *Pauser
 	ctx    context.Context
 	cancel context.CancelCauseFunc
+	// release: it came from the queue of the releases, not of the gate jobs.
+	release bool
 	// stopped is closed by a pause, before ctx ends; paused is set before that. Read it through pausedRun.
 	stopped chan struct{}
 	paused  *pausedRun
@@ -48,6 +50,9 @@ func (j *activeJob) end() {
 	if p := j.pauser; p != nil {
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if _, ran := p.jobs[j]; ran && j.paused == nil {
+			p.awaitClaim(j.release)
+		}
 		delete(p.jobs, j)
 		p.broadcast()
 	}

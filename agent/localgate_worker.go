@@ -79,6 +79,7 @@ func (w *LocalGateWorker) RunOnce(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	job, err := w.claim(claim.ctx, leaseID)
+	claim.failed = err != nil
 	active := claim.end(err == nil && job != nil, false)
 	defer active.end()
 	if err != nil || job == nil {

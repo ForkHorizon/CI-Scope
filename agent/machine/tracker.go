@@ -33,20 +33,27 @@ type State struct {
 	Since time.Time
 	// Decided is false until the source has given its first reading or failed; the decision is then a stand-in.
 	Decided bool
+	// KeepAwake is whether the agent holds the Mac awake now.
+	KeepAwake bool
 }
 
 // Tracker owns the state. Its methods may be called from any goroutine.
 type Tracker struct {
-	// OnUpdate, when set before Run, is called from Run's goroutine after every change of a signal or the decision.
+	// OnUpdate, when set before Run, is called after every change of a signal or the decision.
 	OnUpdate func(State)
 
 	source   Source
 	settings Settings
 	clock    func() Moment
+	// mac is nil when the source is not a real Mac's.
+	mac Mac
+	// kick asks for a new state file.
+	kick chan struct{}
 
 	mu      sync.Mutex
 	state   State
 	decided bool
+	sleep   sleepNotice
 	// problem is why the source gives nothing, or ""; it is logged once.
 	problem string
 	changed chan struct{}
@@ -54,10 +61,51 @@ type Tracker struct {
 
 // NewTracker makes a tracker that says paused until Run has received a first reading.
 func NewTracker(source Source, settings Settings) *Tracker {
-	t := &Tracker{source: source, settings: settings, clock: Now, changed: make(chan struct{})}
+	t := &Tracker{source: source, settings: settings, clock: Now, changed: make(chan struct{}), kick: make(chan struct{}, 1)}
+	t.mac, _ = source.(Mac)
 	t.state = State{Signals: Unknown(), Since: time.Now(),
 		Decision: Decision{Mode: ModePaused, Reason: ReasonLidClosed, Detail: "the signals have not been read yet"}}
 	return t
+}
+
+// Mac is the real machine behind the source, or nil.
+func (t *Tracker) Mac() Mac { return t.mac }
+
+func (t *Tracker) wake() Wake {
+	if t.mac == nil {
+		return WakeUnknown
+	}
+	return t.mac.Wake()
+}
+
+// WillSleep turns the decision to paused before it returns; it stays so until a reading made after a full wake.
+func (t *Tracker) WillSleep() {
+	t.mu.Lock()
+	t.sleep = sleepNotice{announced: true, at: t.clock()}
+	t.mu.Unlock()
+	t.update(nil, "")
+}
+
+// Woke is the notice of a full wake. The source reads again by its own notice of it, and that reading decides.
+func (t *Tracker) Woke() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.sleep.woke = t.clock()
+}
+
+// SetKeepAwake records for the state file whether the Mac is held awake.
+func (t *Tracker) SetKeepAwake(held bool) {
+	t.mu.Lock()
+	t.state.KeepAwake = held
+	t.mu.Unlock()
+	t.writeSoon()
+}
+
+func (t *Tracker) writeSoon() {
+	select {
+	case t.kick <- struct{}{}:
+	default:
+	}
 }
 
 // Watch returns the state and a channel that is closed at the first decision and at every
@@ -78,6 +126,9 @@ func (t *Tracker) MayClaim(ctx context.Context) (bool, string) {
 	if state.Decision.Mode != ModeWork {
 		return false, state.Decision.Detail
 	}
+	if t.wake() == WakeDark {
+		return false, darkWakeDetail
+	}
 	why := distrust(state.Signals.At, t.clock())
 	return why == "", why
 }
@@ -86,19 +137,16 @@ func (t *Tracker) MayClaim(ctx context.Context) (bool, string) {
 func (t *Tracker) Run(ctx context.Context) {
 	if t.settings.StateFile != "" {
 		written := make(chan struct{})
-		kick := make(chan struct{}, 1)
 		go func() {
 			defer close(written)
-			t.writeStateFile(ctx, kick)
+			t.writeStateFile(ctx, t.kick)
 		}()
 		defer func() { <-written }()
-		t.follow(ctx, kick)
-		return
 	}
-	t.follow(ctx, nil)
+	t.follow(ctx)
 }
 
-func (t *Tracker) follow(ctx context.Context, kick chan<- struct{}) {
+func (t *Tracker) follow(ctx context.Context) {
 	readings, failed := make(chan Signals), make(chan error, 1)
 	run := func() {
 		failed <- t.source.Run(ctx, func(s Signals) {
@@ -118,15 +166,15 @@ func (t *Tracker) follow(ctx context.Context, kick chan<- struct{}) {
 			return
 		case s := <-readings:
 			stale.Reset(staleAfter)
-			t.update(s, "", kick)
+			t.update(&s, "")
 		case <-stale.C:
 			select {
 			case s := <-readings:
 				// This process stalled, not the source.
 				stale.Reset(staleAfter)
-				t.update(s, "", kick)
+				t.update(&s, "")
 			default:
-				t.update(Unknown(), fmt.Sprintf("no reading of the signals for %v", staleAfter), kick)
+				t.updateUnknown(fmt.Sprintf("no reading of the signals for %v", staleAfter))
 			}
 		case err := <-failed:
 			stale.Stop()
@@ -136,7 +184,7 @@ func (t *Tracker) follow(ctx context.Context, kick chan<- struct{}) {
 			if err == nil {
 				err = errors.New("the source ended")
 			}
-			t.update(Unknown(), fmt.Sprintf("the signals cannot be read: %v", err), kick)
+			t.updateUnknown(fmt.Sprintf("the signals cannot be read: %v", err))
 			restart = time.After(restartEvery)
 		case <-restart:
 			restart = nil
@@ -146,10 +194,23 @@ func (t *Tracker) follow(ctx context.Context, kick chan<- struct{}) {
 	}
 }
 
-// update takes a reading in; problem, when set, replaces the detail of the decision.
-func (t *Tracker) update(s Signals, problem string, kick chan<- struct{}) {
+func (t *Tracker) updateUnknown(problem string) {
+	unknown := Unknown()
+	t.update(&unknown, problem)
+}
+
+// update decides anew, by a new reading or, with nil, by the last one. problem, when set, replaces the detail.
+func (t *Tracker) update(read *Signals, problem string) {
+	wake := t.wake()
 	t.mu.Lock()
 	before, first := t.state, !t.decided
+	s := before.Signals
+	if read != nil {
+		s = *read
+	} else if problem = t.problem; first {
+		t.mu.Unlock()
+		return
+	}
 	// A problem is logged when it begins and, whatever is decided then, when it is over.
 	tell := first || problem != t.problem
 	t.decided, t.problem = true, problem
@@ -157,8 +218,12 @@ func (t *Tracker) update(s Signals, problem string, kick chan<- struct{}) {
 	if problem != "" {
 		decision.Detail = problem
 	}
+	if t.sleep.announced && t.sleep.over(s.At, wake) {
+		t.sleep = sleepNotice{}
+	}
+	decision = asleep(decision, t.sleep.announced, wake)
 	turned := decision.Mode != before.Decision.Mode || decision.Reason != before.Decision.Reason
-	state := State{Signals: s, Decision: decision, Since: before.Since, Decided: true}
+	state := State{Signals: s, Decision: decision, Since: before.Since, Decided: true, KeepAwake: before.KeepAwake}
 	if turned {
 		state.Since = time.Now()
 	}
@@ -182,10 +247,7 @@ func (t *Tracker) update(s Signals, problem string, kick chan<- struct{}) {
 	if !first && same == s && before.Decision == decision {
 		return
 	}
-	select {
-	case kick <- struct{}{}:
-	default:
-	}
+	t.writeSoon()
 	if t.OnUpdate != nil {
 		t.OnUpdate(state)
 	}
