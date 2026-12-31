@@ -201,18 +201,18 @@ func (f *hotFixture) wantBand(when, pids string) {
 	}
 }
 
-func TestTheRunningJobFinishesAllItsChecksAbove90AndTheTwoOtherRepositoriesWait(t *testing.T) {
+func TestTheRunningJobFinishesAllItsChecksAbove95AndTheTwoOtherRepositoriesWait(t *testing.T) {
 	hotTest(t, []string{"repo1", "repo2", "repo3"}, func(f *hotFixture) {
-		if calls := f.at(90, 10*time.Minute); count(calls, "complete repo1 passed") != 1 || count(calls, "claim") != 1 {
+		if calls := f.at(95, 10*time.Minute); count(calls, "complete repo1 passed") != 1 || count(calls, "claim") != 1 {
 			f.Errorf("above the limit: %q", calls)
 		}
 		if got := f.runner.done(); got != "repo1-1 repo1-2 repo1-3 repo1-4" {
 			f.Errorf("checks %q, want the four of the first repository", got)
 		}
-		if calls := f.at(89, 63*time.Second); count(calls, "claim") != 0 {
+		if calls := f.at(94, 63*time.Second); count(calls, "claim") != 0 {
 			f.Errorf("not yet 60 s below the limit: %q", calls)
 		}
-		if calls := f.at(89, 10*time.Minute); count(calls, "complete repo2 passed") != 1 || count(calls, "complete repo3 passed") != 1 {
+		if calls := f.at(94, 10*time.Minute); count(calls, "complete repo2 passed") != 1 || count(calls, "complete repo3 passed") != 1 {
 			f.Errorf("cool again: %q", calls)
 		}
 		if f.band.sets != 0 {
@@ -244,13 +244,13 @@ func TestATooHotMacThrottlesTheWholeTreeOfTheJobAndNothingElse(t *testing.T) {
 		f.at(104, 5*time.Second)
 		f.wantBand("after a pid was used again", "100 101 102")
 		sets := f.band.sets
-		if calls := f.at(89, 60*time.Second); count(calls, "claim") != 0 || f.band.sets != sets {
+		if calls := f.at(94, 60*time.Second); count(calls, "claim") != 0 || f.band.sets != sets {
 			f.Errorf("before 60 s are over: %q, %d moves", calls, f.band.sets-sets)
 		}
 		f.wantBand("before 60 s are over", "100 101 102")
-		f.at(89, 5*time.Second)
-		f.wantBand("after 60 s below 90 °C", "")
-		if calls := f.at(89, 3*time.Minute); count(calls, "complete one passed") != 1 || count(calls, "claim") == 0 {
+		f.at(94, 5*time.Second)
+		f.wantBand("after 60 s below 95 °C", "")
+		if calls := f.at(94, 3*time.Minute); count(calls, "complete one passed") != 1 || count(calls, "claim") == 0 {
 			f.Errorf("cool again: %q", calls)
 		}
 		if got := f.band.pids(f.band.touched); got != "100 101 102" {
@@ -342,7 +342,7 @@ func TestACallThatIsLostInAnExecIsMadeAgain(t *testing.T) {
 		f.at(106, 5*time.Second)
 		f.wantBand("throttled", "100 101 102")
 		f.band.change(func() { f.band.execs = map[int]bool{100: false, 102: false} })
-		f.at(89, 65*time.Second)
+		f.at(94, 65*time.Second)
 		f.wantBand("cool again", "")
 		f.at(106, 5*time.Second)
 		f.wantBand("too hot again", "100 101 102")

@@ -9,10 +9,11 @@ import (
 	"time"
 )
 
-// Owner decision 2026-12-31: from 90 °C no new job until it is below 90 °C again; from 105 °C slow the jobs down first.
+// Owner decision 2026-12-31: from 95 °C (raised from 90, which this Mac reaches in ordinary work) no new job until it is
+// below 95 °C again; from 105 °C slow the jobs down first.
 // The chip's own control holds this Mac near 99 °C under a long full load.
 const (
-	defaultHeatHoldC = 90
+	defaultHeatHoldC = 95
 	defaultHeatStopC = 105
 	heatResumeMargin = 0
 	heatResumeDelay  = time.Minute

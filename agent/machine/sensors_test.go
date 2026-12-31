@@ -146,8 +146,8 @@ func TestTheTrackerFollowsTheTemperature(t *testing.T) {
 		if f.updates != updates+1 || isClosed(changed) {
 			t.Error("another temperature must be an update and no change of the decision")
 		}
-		f.to(91)
-		f.want(t, ModeHold, ReasonHeat, "heat: PMU tdie1 91 °C")
+		f.to(96)
+		f.want(t, ModeHold, ReasonHeat, "heat: PMU tdie1 96 °C")
 		_, changed = f.Watch()
 		f.to(106)
 		f.want(t, ModeHold, ReasonHeat, "heat: throttled, PMU tdie1 106 °C")
@@ -161,7 +161,7 @@ func TestTheTrackerFollowsTheTemperature(t *testing.T) {
 		f.want(t, ModePaused, ReasonHeat, "")
 		f.pass(sensorEvery)
 		f.want(t, ModeWork, ReasonNone, "")
-		f.wantLog(t, "may work", "hold (heat): heat: PMU tdie1 91 °C", "hold (heat): heat: throttled, PMU tdie1 106 °C", "paused (heat): heat: PMU tdie1 106 °C", "may work")
+		f.wantLog(t, "may work", "hold (heat): heat: PMU tdie1 96 °C", "hold (heat): heat: throttled, PMU tdie1 106 °C", "paused (heat): heat: PMU tdie1 106 °C", "may work")
 	})
 }
 
@@ -256,7 +256,7 @@ func TestTheAgentStopsWhileTheSensorsHang(t *testing.T) {
 
 func TestAMacWithoutChipSensorsSaysSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := startWarm(t, 0, func(w *warmSource) { w.sensors = []Sensor{{"NAND CH0 temp", 92}} })
+		f := startWarm(t, 0, func(w *warmSource) { w.sensors = []Sensor{{"NAND CH0 temp", 97}} })
 		f.want(t, ModeHold, ReasonHeat, "the hottest of all sensors counts")
 	})
 }
