@@ -100,7 +100,8 @@ func (g *heatGuard) sample(t temperature, now time.Time) {
 	}
 }
 
-// tooHot throttles first, and stops the jobs when every sample of throttleLimit was at the stop limit all the same.
+// tooHot throttles first, and stops the jobs when every temperature that was read during throttleLimit was at the stop
+// limit all the same. A read that failed is left out: it is neither at the limit nor below it.
 func (g *heatGuard) tooHot(t temperature, now time.Time) {
 	if g.hotSince.IsZero() {
 		g.hotSince = now

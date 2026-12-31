@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ import (
 )
 
 // fakeBand is a process table and the band its processes are in.
+// A new process is in the band when its parent is.
 type fakeBand struct {
 	mu   sync.Mutex
 	rows []process
@@ -30,6 +33,11 @@ type fakeBand struct {
 	refused map[int]bool
 	sets    int
 	err     error
+
+	// forks is called when a process is about to be taken out: the last moment at which its children inherit the band.
+	forks func(pid int)
+	// execs are processes that will be in the middle of an exec at the next call with that value, which is lost.
+	execs map[int]bool
 }
 
 func (b *fakeBand) table() ([]process, error) {
@@ -46,6 +54,13 @@ func (b *fakeBand) set(pid int, on bool) error {
 	if b.refused[pid] || !slices.ContainsFunc(b.rows, func(p process) bool { return p.pid == pid }) {
 		return syscall.ESRCH
 	}
+	if lost, ok := b.execs[pid]; ok && lost == on {
+		delete(b.execs, pid)
+		return nil
+	}
+	if !on && b.forks != nil {
+		b.forks(pid)
+	}
 	if b.in[pid] = on; !on {
 		delete(b.in, pid)
 	}
@@ -55,7 +70,25 @@ func (b *fakeBand) set(pid int, on bool) error {
 func (b *fakeBand) change(change func()) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	before := len(b.rows)
 	change()
+	b.inherit(before)
+}
+
+// born adds processes from inside of change or forks.
+func (b *fakeBand) born(rows ...process) {
+	before := len(b.rows)
+	b.rows = append(b.rows, rows...)
+	b.inherit(before)
+}
+
+// inherit puts the rows from this one on into the band of their parents.
+func (b *fakeBand) inherit(from int) {
+	for _, row := range b.rows[min(from, len(b.rows)):] {
+		if b.in[row.parent] {
+			b.in[row.pid] = true
+		}
+	}
 }
 
 func (b *fakeBand) add(rows ...process) { b.change(func() { b.rows = append(b.rows, rows...) }) }
@@ -270,6 +303,92 @@ func TestNothingStaysThrottledAfterTheJobOrTheAgent(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestTheLiftFindsWhatWasBornAfterTheLastLook(t *testing.T) {
+	hotTest(t, []string{"one"}, func(f *hotFixture) {
+		f.at(106, 5*time.Second)
+		f.wantBand("throttled", "100 101 102")
+		own := ownSession()
+		f.band.change(func() {
+			f.band.forks = func(pid int) {
+				switch pid {
+				case 101:
+					f.band.born(process{pid: 110, parent: 101, group: 110, session: own, started: 30})
+				case 110:
+					f.band.born(process{pid: 111, parent: 110, group: 110, session: own, started: 31})
+				}
+			}
+			// Orphans in the group and in the session of the job, and one older than the job in that group.
+			f.band.born(process{pid: 120, parent: 1, group: gatePID, session: own, started: 32}, process{pid: 121, parent: 1, group: 121, session: 102, started: 33},
+				process{pid: 70, parent: 1, group: gatePID, session: own, started: 7})
+			f.band.in[120], f.band.in[121] = true, true
+		})
+		f.stop()
+		f.ended.Wait()
+		f.wantBand("after the agent", "")
+		if got := f.band.pids(f.band.touched); got != "100 101 102 110 111 120 121" {
+			f.Errorf("touched %s", got)
+		}
+		if strings.Contains(f.logged.String(), "did not reach") {
+			f.Errorf("log:\n%s", f.logged.String())
+		}
+	})
+}
+
+func TestACallThatIsLostInAnExecIsMadeAgain(t *testing.T) {
+	hotTest(t, []string{"one"}, func(f *hotFixture) {
+		f.band.change(func() { f.band.execs = map[int]bool{100: true, 102: true} })
+		f.at(106, 5*time.Second)
+		f.wantBand("throttled", "100 101 102")
+		f.band.change(func() { f.band.execs = map[int]bool{100: false, 102: false} })
+		f.at(89, 65*time.Second)
+		f.wantBand("cool again", "")
+		f.at(106, 5*time.Second)
+		f.wantBand("too hot again", "100 101 102")
+	})
+}
+
+func TestTheThrottleLeavesAProcessThatIsOlderThanTheJob(t *testing.T) {
+	hotTest(t, []string{"one"}, func(f *hotFixture) {
+		f.band.add(process{pid: 70, parent: 1, group: gatePID, session: ownSession(), started: 7})
+		f.at(106, 5*time.Second)
+		f.wantBand("throttled", "100 101 102")
+	})
+}
+
+func TestALiftThatNeverComesToAnEndIsBoundedAndLogged(t *testing.T) {
+	hotTest(t, []string{"one"}, func(f *hotFixture) {
+		f.at(106, 5*time.Second)
+		f.band.change(func() {
+			next := 1000
+			f.band.forks = func(int) {
+				next++
+				f.band.born(process{pid: next, parent: gatePID, group: gatePID, session: ownSession(), started: int64(next)})
+			}
+		})
+		began := time.Now()
+		f.stop()
+		f.ended.Wait()
+		if took := time.Since(began); took > time.Second || !strings.Contains(f.logged.String(), "job one: the end of the throttle did not reach every process") {
+			f.Errorf("%s, log:\n%s", took, f.logged.String())
+		}
+	})
+}
+
+func TestTheEndOfACommandWaitsForTheLift(t *testing.T) {
+	hotTest(t, nil, func(f *hotFixture) {
+		call, _ := f.pauser.beginClaim(f.Context())
+		job := call.end(true, false)
+		defer job.end()
+		command := &exec.Cmd{Process: &os.Process{Pid: gatePID}}
+		started, ended := stopOnPause(job.ctx, command, nil)
+		started()
+		f.at(106, 10*time.Second)
+		f.wantBand("throttled", "100 101 102")
+		ended()
+		f.wantBand("when the command has ended", "")
+	})
 }
 
 func TestAFailureUnderTheThrottleIsGivenBackAndNotReported(t *testing.T) {

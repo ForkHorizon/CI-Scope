@@ -13,8 +13,9 @@ const (
 )
 
 // setBackground moves a process into the background band, where it runs on efficiency cores only and its disk access is
-// slowed down, or takes back an earlier call. A band that the process chose for itself stays. Its children do not inherit
-// this one.
+// slowed down, or takes back an earlier call. A band that the process chose for itself stays. Children that it starts from
+// then on inherit this one and keep it when the parent is taken back. A call during an exec of the process is lost
+// without an error.
 func setBackground(pid int, on bool) error {
 	band := 0
 	if on {
