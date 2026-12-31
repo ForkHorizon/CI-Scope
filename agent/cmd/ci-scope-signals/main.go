@@ -21,7 +21,7 @@ import (
 func main() {
 	hold := flag.Duration("hold-for", 0, "keep the Mac from idle sleep for this long, then end")
 	flag.Parse()
-	settings, err := machine.LoadSettings(os.Getenv)
+	settings, err := machine.Load(os.Getenv)
 	if err != nil {
 		log.Fatal(err)
 	}

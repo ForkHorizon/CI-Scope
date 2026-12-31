@@ -52,11 +52,37 @@ Optional timing controls are `CI_SCOPE_HEARTBEAT_INTERVAL_MS` (1 second to 24
 hours) and `CI_SCOPE_HTTP_TIMEOUT_MS` (100 milliseconds to 5 minutes).
 
 The agent takes jobs only while the Mac may work: lid open (or closed on AC power
-with an external display), enough battery, not too hot. The one setting is
+with an external display), enough battery, not too hot. The battery setting is
 `CI_SCOPE_BATTERY_MIN_PERCENT` (5 to 95, default 30). The current state is in
 `$CI_SCOPE_STATE_ROOT/machine-state.json`; `go run ./cmd/ci-scope-signals` prints
 the signals as they change. The signals need a macOS build with cgo; any other
 build never takes a job.
+
+Every 5 s the agent also reads the chip temperature (the hottest `PMU tdie*` sensor;
+`hottestC` in the state file); after its start it takes no job before the first read has
+answered or failed, at most 4 s. From `CI_SCOPE_HEAT_HOLD_C` (default 90) it takes no
+new job; what runs finishes all its checks. From `CI_SCOPE_HEAT_STOP_C` (default 105) it
+also moves every process of its jobs into the background band of macOS (efficiency cores
+only, slow disk access; much slower, so a test with a tight time limit can fail). A
+check that fails after it was throttled is given back once and runs again; it is
+reported as failed when heat was the last reason a Mac gave it back. A release build
+that fails is always reported. If the chip stays at that limit for another 60 s, the
+jobs are stopped and given back.
+
+One reading at the stop limit is enough for the throttle, which stays until the end of
+the heat: 60 s in a row below the hold limit. Stops for heat have no limit: on a Mac
+that is always too hot a job is given back each time and never reported. `job ... was
+throttled for N s` in the agent's log names the jobs. A child inherits the band, so at
+the end the agent takes out the whole tree of the job, also processes whose parents have
+ended when it knows their group or session. Two kinds stay slow until they end: those of
+an agent that was killed (SIGKILL) while it throttled, and one whose parents ended
+before the agent saw it (it looks every 250 ms), when its group and session are not
+known from another process of the job. The two limits are whole numbers from 40 to 110,
+hold below stop; anything else stops the agent at its start, and no value turns the
+limits off. macOS does not document these sensors: when they cannot be read (`sensors`
+is `unavailable`), the limits do not count and the system thermal level alone protects
+(`serious`: no new job, `critical`: stop). Each finished check reports its maximum as
+`thermal`.
 
 When the Mac may not work any more, the agent stops its running jobs within 2 s and
 gives them back to the server; a release build ends as failed. Known limit: a

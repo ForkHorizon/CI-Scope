@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"time"
+
+	"github.com/forkhorizon/ci-scope/agent/machine"
 )
 
 const (
@@ -55,6 +57,8 @@ type LocalGateWorker struct {
 	MayClaim func(ctx context.Context) (bool, string)
 	// Pause, when set, stops and gives back the running job and holds back claims while the Mac may not work.
 	Pause *Pauser
+	// Heat, when set, gives each report the most heat seen during its run.
+	Heat  heatRecorder
 	newID func(prefix string) (string, error)
 	now   func() time.Time
 }
@@ -90,6 +94,7 @@ func (w *LocalGateWorker) RunOnce(ctx context.Context) (bool, error) {
 
 // process runs a claimed job and ends it on the server in exactly one way: complete, give back, or let the lease run out.
 func (w *LocalGateWorker) process(ctx context.Context, active *activeJob, job LocalGateJob, leaseID string) error {
+	active.id = job.ID
 	if paused := active.pausedRun(); paused != nil {
 		w.Pause.giveBack(ctx, job.ID, leaseID, paused)
 		return errJobReturned
@@ -102,7 +107,9 @@ func (w *LocalGateWorker) process(ctx context.Context, active *activeJob, job Lo
 		defer close(heartbeatDone)
 		w.heartbeat(runCtx, stop, gateLease{job.ID, leaseID}, progress)
 	}()
+	stopHeat := w.recordHeat()
 	report, runErr := w.Runner.Run(withProgress(runCtx, progress), job)
+	thermal := stopHeat()
 	stop(nil)
 	<-heartbeatDone
 	cause := context.Cause(runCtx)
@@ -119,7 +126,22 @@ func (w *LocalGateWorker) process(ctx context.Context, active *activeJob, job Lo
 		// The agent is shutting down: leave the lease to expire so the server queues the job again.
 		return ctx.Err()
 	}
-	return w.complete(ctx, job.ID, leaseID, w.finalReport(report, runErr, cancelled))
+	final := w.finalReport(report, runErr, cancelled)
+	if final.Status == "failed" {
+		// The throttle alone can break a correct test that has a time limit: the job runs again when the Mac is cool, but
+		// only once, or a check that always fails and always heats the Mac would never end.
+		switch throttled := active.takeThrottled(); {
+		case throttled == 0:
+		case job.returnedForHeat():
+			log.Printf("agent: job %s failed while throttled again: reported", job.ID)
+		default:
+			log.Printf("agent: job %s failed while throttled for %d s: given back, not reported", job.ID, wholeSeconds(throttled))
+			w.Pause.release(ctx, job.ID, leaseID, machine.ReasonHeat)
+			return errJobReturned
+		}
+	}
+	final.Thermal = thermal
+	return w.complete(ctx, job.ID, leaseID, final)
 }
 
 type capabilityClaimer interface {

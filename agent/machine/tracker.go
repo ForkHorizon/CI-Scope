@@ -29,6 +29,8 @@ type Source interface {
 type State struct {
 	Signals  Signals
 	Decision Decision
+	// HottestC is the chip temperature in °C, rounded up; 0 when it cannot be read.
+	HottestC int
 	// Since is the last change of mode or reason.
 	Since time.Time
 	// Decided is false until the source has given its first reading or failed; the decision is then a stand-in.
@@ -54,6 +56,14 @@ type Tracker struct {
 	state   State
 	decided bool
 	sleep   sleepNotice
+	heat    heat
+	// awaitHeat: the source has sensors and their first read has neither answered nor failed. Until then nothing is
+	// decided, and held keeps the last reading of the signals with its problem.
+	awaitHeat bool
+	held      *Signals
+	heldWhy   string
+	// peaks are the running records of RecordPeak.
+	peaks map[*Peak]struct{}
 	// problem is why the source gives nothing, or ""; it is logged once.
 	problem string
 	changed chan struct{}
@@ -61,8 +71,13 @@ type Tracker struct {
 
 // NewTracker makes a tracker that says paused until Run has received a first reading.
 func NewTracker(source Source, settings Settings) *Tracker {
-	t := &Tracker{source: source, settings: settings, clock: Now, changed: make(chan struct{}), kick: make(chan struct{}, 1)}
+	t := &Tracker{source: source, settings: settings, clock: Now, changed: make(chan struct{}), kick: make(chan struct{}, 1), peaks: map[*Peak]struct{}{}}
+	if !t.settings.Heat.valid() {
+		t.settings.Heat = HeatLimits{HoldC: defaultHeatHoldC, StopC: defaultHeatStopC}
+	}
+	t.heat.guard.limits = t.settings.Heat
 	t.mac, _ = source.(Mac)
+	_, t.awaitHeat = source.(Thermometer)
 	t.state = State{Signals: Unknown(), Since: time.Now(),
 		Decision: Decision{Mode: ModePaused, Reason: ReasonLidClosed, Detail: "the signals have not been read yet"}}
 	return t
@@ -109,7 +124,7 @@ func (t *Tracker) writeSoon() {
 }
 
 // Watch returns the state and a channel that is closed at the first decision and at every
-// change of the mode, the reason or MayKeepAwake after it.
+// change of the mode, the reason, MayKeepAwake or Throttle after it.
 func (t *Tracker) Watch() (State, <-chan struct{}) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -157,6 +172,10 @@ func (t *Tracker) follow(ctx context.Context) {
 		})
 	}
 	go run()
+	temperatures := make(chan temperature)
+	if thermometer, ok := t.source.(Thermometer); ok {
+		go followSensors(ctx, thermometer, temperatures)
+	}
 	stale := time.NewTimer(staleAfter)
 	defer stale.Stop()
 	var restart <-chan time.Time
@@ -167,6 +186,12 @@ func (t *Tracker) follow(ctx context.Context) {
 		case s := <-readings:
 			stale.Reset(staleAfter)
 			t.update(&s, "")
+		case read := <-temperatures:
+			t.mu.Lock()
+			t.heat.sample(read, time.Now())
+			t.awaitHeat = false
+			t.mu.Unlock()
+			t.update(nil, "")
 		case <-stale.C:
 			select {
 			case s := <-readings:
@@ -203,6 +228,17 @@ func (t *Tracker) updateUnknown(problem string) {
 func (t *Tracker) update(read *Signals, problem string) {
 	wake := t.wake()
 	t.mu.Lock()
+	if t.awaitHeat {
+		if read != nil {
+			t.held, t.heldWhy = read, problem
+		}
+		t.mu.Unlock()
+		return
+	}
+	if read == nil && t.held != nil {
+		read, problem = t.held, t.heldWhy
+	}
+	t.held = nil
 	before, first := t.state, !t.decided
 	s := before.Signals
 	if read != nil {
@@ -221,20 +257,25 @@ func (t *Tracker) update(read *Signals, problem string) {
 	if t.sleep.announced && t.sleep.over(s.At, wake) {
 		t.sleep = sleepNotice{}
 	}
-	decision = asleep(decision, t.sleep.announced, wake)
+	decision = asleep(t.heat.guard.apply(decision), t.sleep.announced, wake)
+	decision.Detail += t.heat.note
+	throttle := decision.Throttle != before.Decision.Throttle
 	turned := decision.Mode != before.Decision.Mode || decision.Reason != before.Decision.Reason
-	state := State{Signals: s, Decision: decision, Since: before.Since, Decided: true, KeepAwake: before.KeepAwake}
+	state := State{Signals: s, Decision: decision, Since: before.Since, Decided: true, KeepAwake: before.KeepAwake, HottestC: t.heat.hottestC}
 	if turned {
 		state.Since = time.Now()
 	}
 	t.state = state
-	if first || turned || decision.MayKeepAwake != before.Decision.MayKeepAwake {
+	for peak := range t.peaks {
+		peak.add(state)
+	}
+	if first || turned || throttle || decision.MayKeepAwake != before.Decision.MayKeepAwake {
 		close(t.changed)
 		t.changed = make(chan struct{})
 	}
 	t.mu.Unlock()
 
-	if turned || tell {
+	if turned || tell || throttle {
 		if decision.Mode == ModeWork {
 			log.Printf("agent: may work: %s", decision.Detail)
 		} else {
@@ -244,7 +285,7 @@ func (t *Tracker) update(read *Signals, problem string) {
 	// The time of a reading alone is no change.
 	same := before.Signals
 	same.At = s.At
-	if !first && same == s && before.Decision == decision {
+	if !first && same == s && before.Decision == decision && before.HottestC == state.HottestC {
 		return
 	}
 	t.writeSoon()

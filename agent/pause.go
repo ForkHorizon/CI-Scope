@@ -36,7 +36,10 @@ type pauseServer interface {
 type Pauser struct {
 	watcher machineWatcher
 	server  pauseServer
-	calls   sync.WaitGroup
+	// The system as the throttle sees it, replaced in tests.
+	table         func() ([]process, error)
+	setBackground func(pid int, on bool) error
+	calls         sync.WaitGroup
 
 	mu sync.Mutex
 	// changed is closed and replaced at every change of a field below.
@@ -45,6 +48,8 @@ type Pauser struct {
 	reason  machine.Reason
 	// mayHold is whether the Mac may be kept awake for a job.
 	mayHold bool
+	// throttle is whether the running jobs are slowed down.
+	throttle bool
 	// jobEnds counts the jobs that ended by themselves; awaited has the queues whose next claim has not answered since.
 	jobEnds int
 	awaited map[bool]awaitedClaim
@@ -74,6 +79,7 @@ type Pauser struct {
 // NewPauser makes a Pauser that lets nothing be claimed until Run has seen the first decision.
 func NewPauser(watcher machineWatcher, server pauseServer) *Pauser {
 	return &Pauser{watcher: watcher, server: server, changed: make(chan struct{}), mode: machine.ModePaused,
+		table: processTable, setBackground: setBackground,
 		claims: map[*claimCall]struct{}{}, jobs: map[*activeJob]struct{}{}, missing: map[string]time.Time{}, awaited: map[bool]awaitedClaim{}}
 }
 
@@ -99,6 +105,10 @@ func (p *Pauser) decide(ctx context.Context, decision machine.Decision) {
 	defer p.mu.Unlock()
 	if p.mayHold != decision.MayKeepAwake {
 		p.mayHold = decision.MayKeepAwake
+		p.broadcast()
+	}
+	if p.throttle != decision.Throttle {
+		p.throttle = decision.Throttle
 		p.broadcast()
 	}
 	if !decision.MayKeepAwake || decision.Mode != machine.ModeWork {
@@ -265,15 +275,19 @@ func (c *claimCall) end(found, startInHold bool) *activeJob {
 // of the pause, queues the job again without counting the attempt.
 func (p *Pauser) giveBack(ctx context.Context, jobID, leaseID string, run *pausedRun) {
 	run.logStop(jobID)
+	p.release(ctx, jobID, leaseID, run.reason)
+}
+
+func (p *Pauser) release(ctx context.Context, jobID, leaseID string, reason machine.Reason) {
 	// A stopping agent still gives its job back.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pauseCallLimit)
 	defer cancel()
 	released := false
 	err := p.callRoute(LocalGateReleasePath, "task 042", func() (err error) {
-		released, err = p.server.Release(ctx, jobID, leaseID, run.reason)
+		released, err = p.server.Release(ctx, jobID, leaseID, reason)
 		return err
 	})
-	silent := run.reason == machine.ReasonLidClosed || p.Quiet()
+	silent := reason == machine.ReasonLidClosed || p.Quiet()
 	switch {
 	case released:
 		p.mu.Lock()

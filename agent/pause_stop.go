@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -155,6 +156,8 @@ func stopOnPause(ctx context.Context, command *exec.Cmd, cancel func() error) (s
 		return func() {}, func() {}
 	}
 	over, finished := make(chan struct{}), make(chan struct{})
+	throttling, endThrottle := context.WithCancel(ctx)
+	var throttle sync.WaitGroup
 	command.Cancel = func() error {
 		select {
 		case <-job.stopped:
@@ -164,6 +167,7 @@ func stopOnPause(ctx context.Context, command *exec.Cmd, cancel func() error) (s
 		}
 	}
 	started = func() {
+		throttle.Go(func() { job.followThrottle(throttling, command.Process.Pid) })
 		go func() {
 			defer close(finished)
 			// Also after another cancel, which gives the command longer than a pause does.
@@ -175,6 +179,8 @@ func stopOnPause(ctx context.Context, command *exec.Cmd, cancel func() error) (s
 		}()
 	}
 	return started, func() {
+		endThrottle()
+		throttle.Wait()
 		close(over)
 		<-finished
 	}

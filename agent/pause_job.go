@@ -23,6 +23,9 @@ type activeJob struct {
 	// stopped is closed by a pause, before ctx ends; paused is set before that. Read it through pausedRun.
 	stopped chan struct{}
 	paused  *pausedRun
+	// id names the job in the log; throttled is how long it was slowed down, under the Pauser's mu.
+	id        string
+	throttled time.Duration
 }
 
 // pausedRun gives the pause that stopped the job, or nil. The end of ctx proves nothing: a shutdown ends it too.
@@ -52,6 +55,9 @@ func (j *activeJob) end() {
 		defer p.mu.Unlock()
 		if _, ran := p.jobs[j]; ran && j.paused == nil {
 			p.awaitClaim(j.release)
+		}
+		if j.throttled > 0 {
+			log.Printf("agent: job %s was throttled for %d s, the Mac was too hot", j.id, wholeSeconds(j.throttled))
 		}
 		delete(p.jobs, j)
 		p.broadcast()

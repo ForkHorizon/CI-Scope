@@ -36,6 +36,8 @@ type Decision struct {
 	Detail string
 	// MayKeepAwake says whether the Mac may be kept awake for a job.
 	MayKeepAwake bool
+	// Throttle says that the running jobs must be slowed down; only ever set in ModeHold.
+	Throttle bool
 	// BatteryLow is handed to the next Decide: once low, the charge must rise above the minimum by the margin.
 	BatteryLow bool
 }
@@ -81,7 +83,7 @@ func asleep(d Decision, announced bool, wake Wake) Decision {
 	if d.Mode == ModePaused || !announced && wake != WakeDark {
 		return d
 	}
-	d.Mode, d.Reason, d.MayKeepAwake = ModePaused, ReasonSleep, false
+	d.Mode, d.Reason, d.MayKeepAwake, d.Throttle = ModePaused, ReasonSleep, false, false
 	d.Detail = "the Mac goes to sleep; work goes on after a full wake"
 	if wake == WakeDark {
 		d.Detail = darkWakeDetail
