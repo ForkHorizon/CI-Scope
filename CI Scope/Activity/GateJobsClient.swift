@@ -6,6 +6,7 @@ struct GateJob: Decodable, Equatable, Identifiable {
         var status: String
         var summary: String
         var completedAt: Int?
+        var thermal: Thermal?
     }
 
     /// One gate: waiting, running (with its live step), passed or failed.
@@ -44,6 +45,11 @@ struct GateJob: Decodable, Equatable, Identifiable {
     var progress: [Gate]?
     /// What the agent says it is doing right now (the check it just started); absent when idle or finished.
     var activity: String?
+    /// Why the Mac gave this queued job back; absent once it runs again.
+    var waitingFor: String?
+    /// How often the Mac gave the job back; absent from older servers.
+    var returns: Int?
+    var lastReturn: Return?
 
     /// "check 3 of 12": where the running check sits in the project's list, for gates that report no test count.
     var position: String? {
@@ -81,7 +87,7 @@ struct GateJobsClient {
     var url = URL(string: "https://ci.forkhorizon.com/api/ci/v2/local-gates/jobs")!
     var session: URLSession = .shared
 
-    func fetch(readToken: String) async throws -> [GateJob] {
+    func fetch(readToken: String) async throws -> GateJobsReply {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue(readToken, forHTTPHeaderField: "x-ci-scope-config-token")
@@ -90,8 +96,7 @@ struct GateJobsClient {
         // An older server has no such route and answers with its plain-text admin login challenge (401), not JSON.
         let isJSON = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "content-type")?.contains("json") == true
         guard code == 200 else { throw (code == 404 || (code == 401 && !isJSON)) ? GateJobsError.serverTooOld : GateJobsError.http(code) }
-        struct Body: Decodable { var recent: [GateJob]? }
-        return try JSONDecoder().decode(Body.self, from: data).recent ?? []
+        return try JSONDecoder().decode(GateJobsReply.self, from: data)
     }
 }
 
