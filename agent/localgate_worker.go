@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"time"
+
+	"github.com/forkhorizon/ci-scope/agent/machine"
 )
 
 const (
@@ -92,6 +94,7 @@ func (w *LocalGateWorker) RunOnce(ctx context.Context) (bool, error) {
 
 // process runs a claimed job and ends it on the server in exactly one way: complete, give back, or let the lease run out.
 func (w *LocalGateWorker) process(ctx context.Context, active *activeJob, job LocalGateJob, leaseID string) error {
+	active.id = job.ID
 	if paused := active.pausedRun(); paused != nil {
 		w.Pause.giveBack(ctx, job.ID, leaseID, paused)
 		return errJobReturned
@@ -124,6 +127,19 @@ func (w *LocalGateWorker) process(ctx context.Context, active *activeJob, job Lo
 		return ctx.Err()
 	}
 	final := w.finalReport(report, runErr, cancelled)
+	if final.Status == "failed" {
+		// The throttle alone can break a correct test that has a time limit: the job runs again when the Mac is cool, but
+		// only once, or a check that always fails and always heats the Mac would never end.
+		switch throttled := active.takeThrottled(); {
+		case throttled == 0:
+		case job.returnedForHeat():
+			log.Printf("agent: job %s failed while throttled again: reported", job.ID)
+		default:
+			log.Printf("agent: job %s failed while throttled for %d s: given back, not reported", job.ID, wholeSeconds(throttled))
+			w.Pause.release(ctx, job.ID, leaseID, machine.ReasonHeat)
+			return errJobReturned
+		}
+	}
 	final.Thermal = thermal
 	return w.complete(ctx, job.ID, leaseID, final)
 }

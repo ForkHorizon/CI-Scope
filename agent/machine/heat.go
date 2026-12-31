@@ -1,4 +1,5 @@
-// The temperature limits: at which chip temperature the agent takes no new job, stops what runs, and works again.
+// The temperature limits: at which chip temperature the agent takes no new job, slows down and stops what runs, and works
+// again.
 package machine
 
 import (
@@ -8,13 +9,15 @@ import (
 	"time"
 )
 
-// The proposal of the measurement of 2026-12-31 (task 040), awaiting the owner's confirmation. It saw 87.9 °C at most, in
-// only 51 s of continuous full load and still rising.
+// Owner decision 2026-12-31: from 90 °C no new job until it is below 90 °C again; from 105 °C slow the jobs down first.
+// The chip's own control holds this Mac near 99 °C under a long full load.
 const (
-	defaultHeatHoldC = 91
-	defaultHeatStopC = 99
-	heatResumeMargin = 3
+	defaultHeatHoldC = 90
+	defaultHeatStopC = 105
+	heatResumeMargin = 0
 	heatResumeDelay  = time.Minute
+	// throttleLimit is how long throttled jobs may leave the chip at the stop limit before they are stopped.
+	throttleLimit = time.Minute
 )
 
 const (
@@ -26,7 +29,8 @@ const (
 	highestHeatLimit = 110
 )
 
-// HeatLimits are the chip temperatures in °C from which the agent takes no new job (HoldC) and stops what runs (StopC).
+// HeatLimits are the chip temperatures in °C from which the agent takes no new job (HoldC) and throttles what runs, and
+// stops it when that does not help (StopC).
 type HeatLimits struct{ HoldC, StopC int }
 
 func (l HeatLimits) valid() bool {
@@ -59,6 +63,10 @@ type heatGuard struct {
 	// mode is ModeHold or ModePaused after a limit was reached, else "".
 	mode    Mode
 	reached temperature
+	// throttle: the jobs are slowed down.
+	throttle bool
+	// hotSince is the first of the samples in a row at or above StopC; zero after one below it.
+	hotSince time.Time
 	// coolSince is the first of the cool samples in a row; zero when the last one was not cool.
 	coolSince time.Time
 }
@@ -70,9 +78,12 @@ func (g *heatGuard) sample(t temperature, now time.Time) {
 	switch {
 	case !readable:
 	case t.celsius >= float64(g.limits.StopC):
-		g.begin(ModePaused, t)
-	case t.celsius >= float64(g.limits.HoldC) && g.mode != ModePaused:
-		g.begin(ModeHold, t)
+		g.tooHot(t, now)
+	default:
+		g.hotSince = time.Time{}
+		if t.celsius >= float64(g.limits.HoldC) && g.mode == "" {
+			g.mode, g.reached = ModeHold, t
+		}
 	}
 	if g.mode == "" {
 		return
@@ -85,31 +96,42 @@ func (g *heatGuard) sample(t temperature, now time.Time) {
 		g.coolSince = now
 	}
 	if now.Sub(g.coolSince) >= heatResumeDelay {
-		g.mode = ""
+		*g = heatGuard{limits: g.limits}
 	}
 }
 
-func (g *heatGuard) begin(mode Mode, reached temperature) {
-	if g.mode != mode {
-		g.mode, g.reached = mode, reached
+// tooHot throttles first, and stops the jobs when every sample of throttleLimit was at the stop limit all the same.
+func (g *heatGuard) tooHot(t temperature, now time.Time) {
+	if g.hotSince.IsZero() {
+		g.hotSince = now
+	}
+	switch {
+	case g.mode == ModePaused:
+	case !g.throttle:
+		g.mode, g.throttle, g.reached = ModeHold, true, t
+	case now.Sub(g.hotSince) >= throttleLimit:
+		g.mode, g.throttle, g.reached = ModePaused, false, t
 	}
 }
 
 // apply adds the limits to a decision made from the signals. A closed lid goes before heat, heat that stops work before
 // the battery, and heat that only holds comes last.
 func (g *heatGuard) apply(d Decision) Decision {
-	limit := g.limits.HoldC
+	state, limit := "", fmt.Sprintf("the limit is %d °C", g.limits.HoldC)
 	switch {
 	case g.mode == ModePaused && (d.Mode != ModePaused || d.Reason == ReasonBattery):
-		limit = g.limits.StopC
+		limit = fmt.Sprintf("not below %d °C after %v of throttling", g.limits.StopC, throttleLimit)
 		d.MayKeepAwake = false
+	case g.throttle && d.Mode != ModePaused:
+		state, limit = "throttled, ", fmt.Sprintf("the limit is %d °C", g.limits.StopC)
+		d.Throttle = true
 	case g.mode == ModeHold && d.Mode == ModeWork:
 	default:
 		return d
 	}
 	d.Mode, d.Reason = g.mode, ReasonHeat
-	d.Detail = fmt.Sprintf("heat: %s %d °C, the limit is %d °C; work resumes after %v below %d °C",
-		g.reached.sensor, roundUp(g.reached.celsius), limit, heatResumeDelay, g.limits.HoldC-heatResumeMargin)
+	d.Detail = fmt.Sprintf("heat: %s%s %d °C, %s; work resumes after %v below %d °C",
+		state, g.reached.sensor, roundUp(g.reached.celsius), limit, heatResumeDelay, g.limits.HoldC-heatResumeMargin)
 	return d
 }
 

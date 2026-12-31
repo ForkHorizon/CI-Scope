@@ -124,7 +124,7 @@ func (t *Tracker) writeSoon() {
 }
 
 // Watch returns the state and a channel that is closed at the first decision and at every
-// change of the mode, the reason or MayKeepAwake after it.
+// change of the mode, the reason, MayKeepAwake or Throttle after it.
 func (t *Tracker) Watch() (State, <-chan struct{}) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -259,6 +259,7 @@ func (t *Tracker) update(read *Signals, problem string) {
 	}
 	decision = asleep(t.heat.guard.apply(decision), t.sleep.announced, wake)
 	decision.Detail += t.heat.note
+	throttle := decision.Throttle != before.Decision.Throttle
 	turned := decision.Mode != before.Decision.Mode || decision.Reason != before.Decision.Reason
 	state := State{Signals: s, Decision: decision, Since: before.Since, Decided: true, KeepAwake: before.KeepAwake, HottestC: t.heat.hottestC}
 	if turned {
@@ -268,13 +269,13 @@ func (t *Tracker) update(read *Signals, problem string) {
 	for peak := range t.peaks {
 		peak.add(state)
 	}
-	if first || turned || decision.MayKeepAwake != before.Decision.MayKeepAwake {
+	if first || turned || throttle || decision.MayKeepAwake != before.Decision.MayKeepAwake {
 		close(t.changed)
 		t.changed = make(chan struct{})
 	}
 	t.mu.Unlock()
 
-	if turned || tell {
+	if turned || tell || throttle {
 		if decision.Mode == ModeWork {
 			log.Printf("agent: may work: %s", decision.Detail)
 		} else {

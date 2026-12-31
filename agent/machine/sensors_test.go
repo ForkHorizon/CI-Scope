@@ -148,14 +148,20 @@ func TestTheTrackerFollowsTheTemperature(t *testing.T) {
 		}
 		f.to(91)
 		f.want(t, ModeHold, ReasonHeat, "heat: PMU tdie1 91 °C")
-		f.to(99)
-		f.want(t, ModePaused, ReasonHeat, "heat: PMU tdie1 99 °C")
+		_, changed = f.Watch()
+		f.to(106)
+		f.want(t, ModeHold, ReasonHeat, "heat: throttled, PMU tdie1 106 °C")
+		if state, _ := f.Watch(); !state.Decision.Throttle || !isClosed(changed) {
+			t.Errorf("the throttle is not told: %+v", state)
+		}
+		f.pass(throttleLimit)
+		f.want(t, ModePaused, ReasonHeat, "heat: PMU tdie1 106 °C")
 		f.to(70)
 		f.pass(heatResumeDelay - sensorEvery)
 		f.want(t, ModePaused, ReasonHeat, "")
 		f.pass(sensorEvery)
 		f.want(t, ModeWork, ReasonNone, "")
-		f.wantLog(t, "may work", "hold (heat): heat: PMU tdie1 91 °C", "paused (heat): heat: PMU tdie1 99 °C", "may work")
+		f.wantLog(t, "may work", "hold (heat): heat: PMU tdie1 91 °C", "hold (heat): heat: throttled, PMU tdie1 106 °C", "paused (heat): heat: PMU tdie1 106 °C", "may work")
 	})
 }
 
@@ -324,7 +330,7 @@ func TestNothingIsDecidedBeforeTheFirstSensorRead(t *testing.T) {
 		reason  Reason
 		detail  string
 	}{
-		"hot":                {105, nil, nil, ModePaused, ReasonHeat, "heat: PMU tdie1 105 °C"},
+		"hot":                {105, nil, nil, ModeHold, ReasonHeat, "heat: throttled, PMU tdie1 105 °C"},
 		"warm":               {95, nil, nil, ModeHold, ReasonHeat, "heat: PMU tdie1 95 °C"},
 		"cool":               {60, nil, nil, ModeWork, ReasonNone, "AC power"},
 		"unavailable":        {0, errNoRead, nil, ModeWork, ReasonNone, "temperature unavailable"},

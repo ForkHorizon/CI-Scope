@@ -60,9 +60,17 @@ build never takes a job.
 
 Every 5 s the agent also reads the chip temperature (the hottest `PMU tdie*` sensor;
 `hottestC` in the state file); after its start it takes no job before the first read has
-answered or failed, at most 4 s. From `CI_SCOPE_HEAT_HOLD_C` (default 91) it takes no
-new job, from `CI_SCOPE_HEAT_STOP_C` (default 99) it stops its jobs and gives them
-back; work goes on after 60 s below the hold limit minus 3. Both are whole numbers
+answered or failed, at most 4 s. From `CI_SCOPE_HEAT_HOLD_C` (default 90) it takes no
+new job; what runs finishes all its checks. From `CI_SCOPE_HEAT_STOP_C` (default 105)
+it also moves every process of its jobs into the background band of macOS (efficiency
+cores only, slow disk access; much slower, so a test with a tight time limit can
+fail). A check that fails after it was throttled is given back once and runs again; it
+is reported as failed when heat was the last reason a Mac gave it back. A release build
+that fails is always reported.
+If the chip stays at that limit for another 60 s, the jobs are stopped and given back.
+All of it ends after 60 s in a row below the hold limit; `job ... was throttled for N
+s` in the agent's log names the jobs. An agent that is killed (SIGKILL) while it
+throttles cannot take processes that outlive it out of the band. The two limits are whole numbers
 from 40 to 110, hold below stop; anything else stops the agent at its start, and no
 value turns the limits off. macOS does not document these sensors: when they cannot be
 read (`sensors` is `unavailable`), the limits do not count and the system thermal

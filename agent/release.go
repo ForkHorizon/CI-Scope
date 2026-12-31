@@ -162,6 +162,7 @@ func (w *ReleaseWorker) RunOnce(ctx context.Context) (bool, error) {
 	if err != nil || job == nil {
 		return false, err
 	}
+	active.id = job.ID
 	if paused := active.pausedRun(); paused != nil {
 		return true, w.reportStopped(ctx, stoppedRelease{job.ID, leaseID, paused, time.Now()})
 	}

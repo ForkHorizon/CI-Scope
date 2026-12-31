@@ -51,7 +51,8 @@ func TestTheStartedAgentUsesTheHeatSettings(t *testing.T) {
 	for _, row := range []struct {
 		hold, stop string
 		mode       machine.Mode
-	}{{"", "", machine.ModeWork}, {"60", "70", machine.ModeHold}, {"50", "60", machine.ModePaused}} {
+		throttle   bool
+	}{{"", "", machine.ModeWork, false}, {"60", "70", machine.ModeHold, false}, {"50", "60", machine.ModeHold, true}} {
 		useMachine(t, signals)
 		t.Setenv(machine.EnvHeatHold, row.hold)
 		t.Setenv(machine.EnvHeatStop, row.stop)
@@ -65,7 +66,7 @@ func TestTheStartedAgentUsesTheHeatSettings(t *testing.T) {
 			}
 			defer stop()
 			synctest.Wait()
-			if state, _ := machineTracker.Watch(); state.Decision.Mode != row.mode || state.HottestC != 63 {
+			if state, _ := machineTracker.Watch(); state.Decision.Mode != row.mode || state.Decision.Throttle != row.throttle || state.HottestC != 63 {
 				t.Errorf("hold %q, stop %q at 62.3 °C: %+v", row.hold, row.stop, state)
 			}
 		})
