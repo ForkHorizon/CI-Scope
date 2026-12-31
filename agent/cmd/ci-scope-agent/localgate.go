@@ -48,7 +48,7 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	if _, err := machine.LoadSettings(os.Getenv); err != nil {
 		return nil, err
 	}
-	machineTracker = nil
+	machineTracker, machinePause = nil, nil
 	sweepJobTemp()
 	// One runner for all loops: it holds the locks that keep parallel jobs off each other's checkouts.
 	worker, releaseWorker := newWorkers(client, releases, agent.NewGateScriptRunner(workspace, root, sha), workspace)
@@ -56,7 +56,10 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 	loopContext, cancel := context.WithCancel(ctx)
 	var loops sync.WaitGroup
 	if tracker := machineTracker; tracker != nil {
+		pause := agent.NewPauser(tracker, client)
+		machinePause, worker.Pause, releaseWorker.Pause = pause, pause, pause
 		loops.Go(func() { tracker.Run(loopContext) })
+		loops.Go(func() { pause.Run(loopContext) })
 	}
 	for range parallel {
 		loops.Go(func() { worker.Loop(loopContext) })
@@ -79,6 +82,9 @@ var (
 // machineTracker is the tracker behind the workers' check; startLocalGateWorker runs it. It stays nil when a test
 // replaces newLidCheck.
 var machineTracker *machine.Tracker
+
+// machinePause stops and holds back work by the state of machineTracker; it is nil whenever that is.
+var machinePause *agent.Pauser
 
 // newMachineCheck makes the tracker of lid, power, display and heat and gives its MayClaim.
 func newMachineCheck() func(ctx context.Context) (bool, string) {
