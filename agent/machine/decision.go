@@ -21,7 +21,7 @@ const (
 	ReasonLidClosed Reason = "lid-closed"
 	ReasonBattery   Reason = "battery"
 	ReasonHeat      Reason = "heat"
-	// ReasonSleep is never decided from the signals: task 046 sets it when the Mac announces its sleep.
+	// ReasonSleep is never decided from the signals: it follows from the Mac's sleep notice and its background wakes.
 	ReasonSleep Reason = "sleep"
 
 	// batteryResumeMargin keeps a charge that jitters around the minimum from starting and stopping jobs.
@@ -72,6 +72,21 @@ func Decide(s Signals, batteryMinPercent int, batteryLow bool) Decision {
 		return result(ModeWork, ReasonNone, fmt.Sprintf("the lid is open, on battery at %d %%", s.BatteryPercent))
 	}
 	return result(ModeWork, ReasonNone, "the lid is open, on AC power")
+}
+
+const darkWakeDetail = "the Mac is in a background wake; work goes on after a full wake"
+
+// asleep pauses a Mac that is about to sleep, sleeps or is only half awake. A pause with another reason keeps it.
+func asleep(d Decision, announced bool, wake Wake) Decision {
+	if d.Mode == ModePaused || !announced && wake != WakeDark {
+		return d
+	}
+	d.Mode, d.Reason, d.MayKeepAwake = ModePaused, ReasonSleep, false
+	d.Detail = "the Mac goes to sleep; work goes on after a full wake"
+	if wake == WakeDark {
+		d.Detail = darkWakeDetail
+	}
+	return d
 }
 
 // lidPause says why the lid rule forbids work, or "" when it allows it.

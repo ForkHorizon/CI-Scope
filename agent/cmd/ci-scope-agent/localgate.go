@@ -60,6 +60,9 @@ func startLocalGateWorker(ctx context.Context, server *agent.SchedulerServerClie
 		machinePause, worker.Pause, releaseWorker.Pause = pause, pause, pause
 		loops.Go(func() { tracker.Run(loopContext) })
 		loops.Go(func() { pause.Run(loopContext) })
+		if mac := tracker.Mac(); mac != nil {
+			loops.Go(func() { pause.FollowMac(loopContext, mac, tracker) })
+		}
 	}
 	for range parallel {
 		loops.Go(func() { worker.Loop(loopContext) })

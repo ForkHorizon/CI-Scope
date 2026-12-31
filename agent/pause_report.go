@@ -43,7 +43,7 @@ func (p *Pauser) tell(ctx context.Context) {
 	for seen := 0; p.until(ctx, func() bool { return p.turn != seen }); {
 		p.mu.Lock()
 		turn, reason := p.turnCtx, p.reason
-		seen = p.turn
+		seen, p.told.turn = p.turn, p.turn
 		quiet := p.mode == machine.ModePaused && reason == machine.ReasonLidClosed
 		p.mu.Unlock()
 		if reason == machine.ReasonNone {
@@ -116,6 +116,7 @@ func (p *Pauser) tellPaused(turn context.Context, reason machine.Reason, once bo
 		if p.told.reason != reason || p.told.readyEnded != ended || open {
 			err := p.report(turn, reason)
 			if err != nil && !once {
+				p.markReported()
 				retry = waitToRetry(turn, retry, err)
 				continue
 			}
@@ -134,7 +135,16 @@ func (p *Pauser) tellPaused(turn context.Context, reason machine.Reason, once bo
 			break
 		}
 	}
+	p.markReported()
 	return p.told.reason == reason
+}
+
+// markReported records that the report of this pause was tried, so a coming sleep does not wait for it any longer.
+func (p *Pauser) markReported() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reported = p.told.turn
+	p.broadcast()
 }
 
 // waitToRetry logs the first failure in a row, waits and gives the wait to pass to the next call.

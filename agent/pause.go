@@ -43,6 +43,11 @@ type Pauser struct {
 	changed chan struct{}
 	mode    machine.Mode
 	reason  machine.Reason
+	// mayHold is whether the Mac may be kept awake for a job.
+	mayHold bool
+	// jobEnds counts the jobs that ended by themselves; awaited has the queues whose next claim has not answered since.
+	jobEnds int
+	awaited map[bool]awaitedClaim
 	// turn counts the changes of mode or reason; turnCtx ends at the next one. Zero: nothing is decided yet.
 	turn    int
 	turnCtx context.Context
@@ -53,11 +58,14 @@ type Pauser struct {
 	readyCalls, readyEnded int
 	// returned counts the jobs the server took back since the last change.
 	returned int
+	// reported is the last turn whose pause was reported, also when the server did not take it.
+	reported int
 	// missing says until when a route the server lacks is left alone.
 	missing map[string]time.Time
 
 	// told is what the server was told last; only the goroutine of tell uses it.
 	told struct {
+		turn       int
 		reason     machine.Reason
 		readyEnded int
 	}
@@ -66,7 +74,7 @@ type Pauser struct {
 // NewPauser makes a Pauser that lets nothing be claimed until Run has seen the first decision.
 func NewPauser(watcher machineWatcher, server pauseServer) *Pauser {
 	return &Pauser{watcher: watcher, server: server, changed: make(chan struct{}), mode: machine.ModePaused,
-		claims: map[*claimCall]struct{}{}, jobs: map[*activeJob]struct{}{}, missing: map[string]time.Time{}}
+		claims: map[*claimCall]struct{}{}, jobs: map[*activeJob]struct{}{}, missing: map[string]time.Time{}, awaited: map[bool]awaitedClaim{}}
 }
 
 // Run follows the machine until ctx ends. It never waits for the server or a process, so a pause acts at once.
@@ -89,6 +97,13 @@ func (p *Pauser) Run(ctx context.Context) {
 func (p *Pauser) decide(ctx context.Context, decision machine.Decision) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.mayHold != decision.MayKeepAwake {
+		p.mayHold = decision.MayKeepAwake
+		p.broadcast()
+	}
+	if !decision.MayKeepAwake || decision.Mode != machine.ModeWork {
+		p.awaitNoClaim()
+	}
 	if p.turn > 0 && p.mode == decision.Mode && p.reason == decision.Reason {
 		return
 	}
@@ -181,6 +196,9 @@ type claimCall struct {
 	cancel context.CancelFunc
 	// cut ends ctx; nil while the Mac may work.
 	cut *time.Timer
+	// jobEnds is the Pauser's count when the claim began; failed, set before end, says that the server did not answer.
+	jobEnds int
+	failed  bool
 }
 
 // limit starts or takes back the end of the claim. A claim that is cut may have leased a job nobody then runs, so one
@@ -208,6 +226,7 @@ func (p *Pauser) beginClaim(ctx context.Context) (*claimCall, bool) {
 		call.cancel()
 		return nil, false
 	}
+	call.jobEnds = p.jobEnds
 	p.claims[call] = struct{}{}
 	p.readyCalls++
 	p.broadcast()
@@ -215,10 +234,11 @@ func (p *Pauser) beginClaim(ctx context.Context) (*claimCall, bool) {
 }
 
 // end takes the claim's outcome. A found job counts as running from here on; if the Mac paused during the claim it is
-// paused already. With startInHold it may still start when only a hold began.
+// paused already. With startInHold, for a release, it may still
+// start when only a hold began.
 func (c *claimCall) end(found, startInHold bool) *activeJob {
 	defer c.cancel()
-	job := &activeJob{pauser: c.pauser, stopped: make(chan struct{})}
+	job := &activeJob{pauser: c.pauser, release: startInHold, stopped: make(chan struct{})}
 	job.ctx, job.cancel = context.WithCancelCause(context.WithValue(c.parent, activeJobKey{}, job))
 	p := c.pauser
 	if p == nil {
@@ -229,6 +249,7 @@ func (c *claimCall) end(found, startInHold bool) *activeJob {
 	delete(p.claims, c)
 	p.readyCalls--
 	p.readyEnded++
+	p.claimAnswered(c, startInHold)
 	if found {
 		p.jobs[job] = struct{}{}
 		if p.mode == machine.ModePaused || p.mode == machine.ModeHold && !startInHold {

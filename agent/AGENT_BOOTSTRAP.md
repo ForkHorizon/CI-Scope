@@ -65,6 +65,21 @@ not found and runs on. A sync of the shared ci-gates checkout is let finish (at 
 5 s); one that is cut short all the same is repaired by the next job, which is why
 `.git/ci-scope-sync` may exist in that checkout.
 
+While a job runs with the lid open, the agent keeps the Mac from idle sleep with
+one power assertion, listed by `pmset -g assertions` as `CI Scope agent: running
+a check` (`keepAwake` in the state file). It stays after the last job until the
+next claim finds nothing, at most 15 s when no claim is answered; a report of a
+job that hangs keeps it up to the HTTP timeout. A pause, a sleep notice or a closed
+lid ends it at once. The display still sleeps and locks, a closed lid still sleeps,
+and macOS drops the assertion when the agent ends.
+`go run ./cmd/ci-scope-signals -hold-for 30s` takes the same assertion by hand.
+
+Before any sleep the agent stops its jobs and gives them back, for at most 5 s; it
+takes no job again until the Mac is fully awake, also not in a background wake. An
+announced sleep that never happens stops work for about a minute. If macOS does not
+tell how awake the Mac is (`System Capabilities` of `IOPMrootDomain`) and the wake
+notice is lost as well, the agent stays paused until the next wake notice.
+
 The macOS launchd template and renderer are in
 `watchdog/launchd/com.forkhorizon.ci-scope.agent.plist.tmpl` and
 `watchdog/launchd/render-agent-plist.sh`. The renderer writes only non-secret

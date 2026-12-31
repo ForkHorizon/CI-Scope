@@ -156,6 +156,7 @@ func (w *ReleaseWorker) RunOnce(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	job, err := w.Server.Claim(claim.ctx, leaseID)
+	claim.failed = err != nil
 	active := claim.end(err == nil && job != nil, true)
 	defer active.end()
 	if err != nil || job == nil {
