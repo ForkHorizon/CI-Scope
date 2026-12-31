@@ -8,6 +8,7 @@ struct ActivityView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                MachineTile().nothingEntrance(0)
                 HStack(spacing: 10) {
                     tile("Waiting", count(["queued"]), NothingTheme.amber).nothingEntrance(0)
                     tile("Running", count(["leased", "running"]), NothingTheme.green).nothingEntrance(1)
@@ -54,13 +55,6 @@ struct ActivityView: View {
         .nothingTile(alarm: signal == NothingTheme.red && value > 0)
     }
 
-    /// Why a queued job has not started: the agent is busy with other checks, or it has not asked for new work yet.
-    private var waitingReason: String {
-        let running = count(["leased", "running"])
-        guard running > 0 else { return "Waiting for the agent to pick it up" }
-        return "Behind \(running) running check\(running == 1 ? "" : "s") on the agent"
-    }
-
     private var summary: String {
         if monitor.jobs.isEmpty { return "No tasks yet. A new pull request shows up here the moment it is queued." }
         return monitor.activeCount == 0 ? "Idle. Nothing is waiting." : "\(monitor.activeCount) in progress or waiting"
@@ -89,7 +83,11 @@ struct ActivityView: View {
                 .font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim)
             }
             if job.status == "queued" {
-                Text(waitingReason).font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim)
+                Text(job.waitingReason(agentPause: monitor.agentPause, running: count(["leased", "running"])))
+                    .font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim)
+            }
+            if let history = job.machineHistory {
+                Text(history).font(NothingTheme.small).foregroundStyle(NothingTheme.inkDim)
             }
             if job.report == nil, job.isActive {
                 if let gates = job.progress, !gates.isEmpty {
