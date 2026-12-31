@@ -90,7 +90,7 @@ func TestAHotMacHoldsThenStopsAndResumes(t *testing.T) {
 		log.SetOutput(t.Output())
 		defer log.SetOutput(previous)
 		source := &curveSource{celsius: 60}
-		tracker := machine.NewTracker(source, machine.Settings{BatteryMinPercent: 30, Heat: machine.HeatLimits{HoldC: 90, StopC: 105}})
+		tracker := machine.NewTracker(source, machine.Settings{BatteryMinPercent: 30, Heat: machine.HeatLimits{HoldC: 95, StopC: 105}})
 		server := &pauseTestServer{jobs: []string{"one"}, fail: map[string]error{}, hold: map[string]chan struct{}{}}
 		runner := &heldRunner{finish: make(chan struct{})}
 		worker := NewLocalGateWorker(server, runner)
@@ -123,11 +123,11 @@ func TestAHotMacHoldsThenStopsAndResumes(t *testing.T) {
 		if calls := step(60, time.Minute); count(calls, "claim") < 2 || len(runner.jobs()) != 1 {
 			t.Fatalf("cool: %q, jobs %q", calls, runner.jobs())
 		}
-		step(90, 5*time.Second)
+		step(95, 5*time.Second)
 		server.mu.Lock()
 		server.jobs = []string{"two"}
 		server.mu.Unlock()
-		if calls := step(95, 5*time.Minute); count(calls, "claim") != 0 || count(calls, "heartbeat one") == 0 || runner.count() != 0 {
+		if calls := step(100, 5*time.Minute); count(calls, "claim") != 0 || count(calls, "heartbeat one") == 0 || runner.count() != 0 {
 			t.Fatalf("hold: %q, %d stopped; want no claim and a running job", calls, runner.count())
 		}
 		if calls := step(105, time.Minute); len(calls) == 0 || count(calls, "release one heat") != 0 || runner.count() != 0 {

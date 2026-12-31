@@ -60,7 +60,7 @@ build never takes a job.
 
 Every 5 s the agent also reads the chip temperature (the hottest `PMU tdie*` sensor;
 `hottestC` in the state file); after its start it takes no job before the first read has
-answered or failed, at most 4 s. From `CI_SCOPE_HEAT_HOLD_C` (default 90) it takes no
+answered or failed, at most 4 s. From `CI_SCOPE_HEAT_HOLD_C` (default 95) it takes no
 new job; what runs finishes all its checks. From `CI_SCOPE_HEAT_STOP_C` (default 105) it
 also moves every process of its jobs into the background band of macOS (efficiency cores
 only, slow disk access; much slower, so a test with a tight time limit can fail). A

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var testLimits = HeatLimits{HoldC: 90, StopC: 105}
+var testLimits = HeatLimits{HoldC: 95, StopC: 105}
 
 var errNoRead = errors.New("no read")
 
@@ -45,12 +45,12 @@ func (g *guardRun) every5s(celsius ...float64) string {
 }
 
 func TestTheLimitsBeginAtTheirExactValue(t *testing.T) {
-	for celsius, want := range map[float64]string{60: "w", 89: "w", 89.99: "w", 90: "h", 104: "h", 104.99: "h", 105: "t", 120: "t"} {
+	for celsius, want := range map[float64]string{60: "w", 94: "w", 94.99: "w", 95: "h", 104: "h", 104.99: "h", 105: "t", 120: "t"} {
 		if got := newGuardRun().every5s(celsius); got != want {
 			t.Errorf("%v °C: %s, want %s", celsius, got, want)
 		}
 	}
-	if got := newGuardRun().every5s(90, 105, 104, 95, 89); got != "htttt" {
+	if got := newGuardRun().every5s(95, 105, 104, 100, 94); got != "htttt" {
 		t.Errorf("the throttle must stay until the chip is cool: %s", got)
 	}
 }
@@ -60,7 +60,7 @@ func TestJobsAreStoppedOnlyAfterAMinuteOfThrottlingAtTheLimit(t *testing.T) {
 	if got := g.every5s(106) + g.at(throttleLimit-time.Second, 105) + g.at(time.Second, 105); got != "ttp" {
 		t.Errorf("a minute at the limit: %s, want ttp", got)
 	}
-	if got := g.every5s(120, 104, 95, 90); got != "pppp" {
+	if got := g.every5s(120, 104, 100, 95); got != "pppp" {
 		t.Errorf("a pause must not turn back into a hold: %s", got)
 	}
 	g = newGuardRun()
@@ -76,21 +76,21 @@ func TestJobsAreStoppedOnlyAfterAMinuteOfThrottlingAtTheLimit(t *testing.T) {
 }
 
 func TestWorkResumesOnlyAfterTheWholeDelayBelowTheMargin(t *testing.T) {
-	for _, hot := range []float64{90, 105} {
+	for _, hot := range []float64{95, 105} {
 		g := newGuardRun()
 		held := g.every5s(hot)
-		if got := g.at(10*time.Minute, 90) + g.at(10*time.Minute, 90); got != held+held {
+		if got := g.at(10*time.Minute, 95) + g.at(10*time.Minute, 95); got != held+held {
 			t.Errorf("after %v °C, long at the hold limit itself: %s", hot, got)
 		}
-		if got := g.at(time.Second, 89) + g.at(heatResumeDelay-time.Second, 89.99); got != held+held {
+		if got := g.at(time.Second, 94) + g.at(heatResumeDelay-time.Second, 94.99); got != held+held {
 			t.Errorf("after %v °C, a second too early: %s", hot, got)
 		}
-		if got := g.at(time.Second, 89); got != "w" {
+		if got := g.at(time.Second, 94); got != "w" {
 			t.Errorf("after %v °C, cool for the delay: %s", hot, got)
 		}
 		g = newGuardRun()
 		g.every5s(hot, 80)
-		g.at(heatResumeDelay-time.Second, 90)
+		g.at(heatResumeDelay-time.Second, 95)
 		if got := g.at(time.Second, 80) + g.at(heatResumeDelay-time.Second, 80) + g.at(time.Second, 80); got != held+held+"w" {
 			t.Errorf("after %v °C, a spike must start the delay again: %s", hot, got)
 		}
@@ -102,9 +102,9 @@ func TestATemperatureThatSwingsAroundALimitDoesNotFlap(t *testing.T) {
 		low, high float64
 		want      string
 	}{
-		"around hold":            {89.5, 90.2, "h"},
+		"around hold":            {94.5, 95.2, "h"},
 		"around stop":            {104.5, 105.2, "t"},
-		"from cool to hold":      {80, 90, "h"},
+		"from cool to hold":      {80, 95, "h"},
 		"from far below to stop": {70, 106, "t"},
 	} {
 		g, turns, last := newGuardRun(), 0, ""
@@ -157,9 +157,9 @@ func TestTheLimitsAndTheOtherRulesTogether(t *testing.T) {
 		keepAwake bool
 		detail    string
 	}{
-		"over stop":                  {atHome, 105.5, false, ModeHold, ReasonHeat, throttled, true, "heat: throttled, PMU tdie3 106 °C, the limit is 105 °C; work resumes after 1m0s below 90 °C"},
-		"over stop for long":         {atHome, 105.5, late, ModePaused, ReasonHeat, false, false, "heat: PMU tdie3 106 °C, not below 105 °C after 1m0s of throttling; work resumes after 1m0s below 90 °C"},
-		"over hold":                  {atHome, 90, false, ModeHold, ReasonHeat, false, true, "heat: PMU tdie3 90 °C, the limit is 90 °C"},
+		"over stop":                  {atHome, 105.5, false, ModeHold, ReasonHeat, throttled, true, "heat: throttled, PMU tdie3 106 °C, the limit is 105 °C; work resumes after 1m0s below 95 °C"},
+		"over stop for long":         {atHome, 105.5, late, ModePaused, ReasonHeat, false, false, "heat: PMU tdie3 106 °C, not below 105 °C after 1m0s of throttling; work resumes after 1m0s below 95 °C"},
+		"over hold":                  {atHome, 95, false, ModeHold, ReasonHeat, false, true, "heat: PMU tdie3 95 °C, the limit is 95 °C"},
 		"over hold for long":         {atHome, 100, late, ModeHold, ReasonHeat, false, true, "heat: PMU tdie3 100 °C"},
 		"at a desk, over hold":       {atDesk, 95, false, ModeHold, ReasonHeat, false, false, "heat: PMU tdie3 95 °C"},
 		"critical, cool":             {critical, 50, false, ModePaused, ReasonHeat, false, false, "critical"},
@@ -172,7 +172,7 @@ func TestTheLimitsAndTheOtherRulesTogether(t *testing.T) {
 		"low battery, over stop":     {low, 106, false, ModePaused, ReasonBattery, false, false, "20 %"},
 		"low battery, over for long": {low, 106, late, ModePaused, ReasonHeat, false, false, "PMU tdie3 106 °C"},
 		"nothing readable, hot":      {Unknown(), 106, late, ModePaused, ReasonLidClosed, false, false, "cannot be read"},
-		"cool, everything is fine":   {atHome, 89, late, ModeWork, ReasonNone, false, true, "AC power"},
+		"cool, everything is fine":   {atHome, 94, late, ModeWork, ReasonNone, false, true, "AC power"},
 	} {
 		g := heatGuard{limits: testLimits}
 		g.sample(temperature{celsius: row.celsius, sensor: "PMU tdie3"}, time.Unix(1, 0))
@@ -199,7 +199,7 @@ func TestHeatSettings(t *testing.T) {
 		return settings.Heat, err
 	}
 	for pair, want := range map[[2]string]HeatLimits{
-		{"", ""}: {90, 105}, {"85", ""}: {85, defaultHeatStopC}, {"", "95"}: {defaultHeatHoldC, 95},
+		{"", ""}: {95, 105}, {"85", ""}: {85, defaultHeatStopC}, {"", "100"}: {defaultHeatHoldC, 100},
 		{"40", "41"}: {40, 41}, {"109", "110"}: {109, 110},
 	} {
 		if got, err := load(pair[0], pair[1]); err != nil || got != want {
@@ -209,7 +209,7 @@ func TestHeatSettings(t *testing.T) {
 	for pair, name := range map[[2]string]string{
 		{"39", ""}: EnvHeatHold, {"111", "110"}: EnvHeatHold, {"off", ""}: EnvHeatHold, {"90.5", ""}: EnvHeatHold, {"+91", ""}: EnvHeatHold, {"0091", ""}: EnvHeatHold, {"0", ""}: EnvHeatHold,
 		{"", "39"}: EnvHeatStop, {"", "111"}: EnvHeatStop, {"", "-1"}: EnvHeatStop, {"", " 99"}: EnvHeatStop,
-		{"95", "95"}: EnvHeatHold, {"96", "95"}: EnvHeatStop, {"105", ""}: EnvHeatHold, {"", "90"}: EnvHeatStop,
+		{"95", "95"}: EnvHeatHold, {"96", "95"}: EnvHeatStop, {"105", ""}: EnvHeatHold, {"", "95"}: EnvHeatStop,
 	} {
 		if got, err := load(pair[0], pair[1]); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%q: %+v, %v; want an error naming %s", pair, got, err, name)
