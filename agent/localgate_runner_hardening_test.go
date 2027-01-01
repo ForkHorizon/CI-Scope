@@ -38,7 +38,7 @@ func TestRunnerPassesTheQueuedConfigVersion(t *testing.T) {
 	}
 	found := false
 	for _, call := range commands.calls {
-		found = found || (strings.HasPrefix(call.line, "python3") && strings.Contains(call.line, "--config-version 7"))
+		found = found || (strings.Contains(call.line, "/ci-scope check ") && strings.Contains(call.line, "--config-version 7"))
 	}
 	if !found {
 		t.Fatalf("config version not passed: %+v", commands.calls)

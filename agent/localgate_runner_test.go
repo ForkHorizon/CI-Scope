@@ -1,12 +1,14 @@
-// Tests for the gate script runner with scripted git and python commands.
+// Tests for the gate script runner with a scripted git and gates program.
 package agent
 
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -24,7 +26,9 @@ type recordedCommand struct {
 }
 
 type scriptedCommands struct {
+	mu      sync.Mutex
 	calls   []recordedCommand
+	judged  bool // the gates program was told to go
 	gitHead string
 	dirty   string
 	cliOut  string
@@ -32,9 +36,11 @@ type scriptedCommands struct {
 	failOn  string
 }
 
-func (s *scriptedCommands) run(_ context.Context, dir, name string, args ...string) ([]byte, error) {
+func (s *scriptedCommands) run(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	line := name + " " + strings.Join(args, " ")
+	s.mu.Lock()
 	s.calls = append(s.calls, recordedCommand{dir, line})
+	s.mu.Unlock()
 	switch {
 	case line == "git rev-parse HEAD":
 		return []byte(s.gitHead + "\n"), nil
@@ -42,15 +48,38 @@ func (s *scriptedCommands) run(_ context.Context, dir, name string, args ...stri
 		return []byte(s.dirty), nil
 	case s.failOn != "" && strings.HasPrefix(line, s.failOn):
 		return []byte("boom"), errors.New("exit status 1")
-	case name == "python3":
+	case isGatesProgram(name):
+		if !toldToGo(ctx) {
+			return nil, errors.New("exit status 2")
+		}
+		s.judged = true
 		return []byte(s.cliOut), s.cliErr
 	}
 	return nil, nil
 }
 
+// scriptedGates gives the folder of a ci-gates copy with the program of gatePin beside it. Its commands are scripted.
+func scriptedGates(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "gates")
+	program := filepath.Join(filepath.Dir(root), "bin", gatePin, "ci-scope")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(program), 0o700), os.WriteFile(program, nil, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func isGatesProgram(name string) bool { return filepath.Base(name) == "ci-scope" }
+
+// toldToGo waits as the gates program does.
+func toldToGo(ctx context.Context) bool {
+	line, err := io.ReadAll(commandInputFrom(ctx).stdin)
+	return err == nil && string(line) == "go\n"
+}
+
 func newScriptedRunner(t *testing.T, commands *scriptedCommands) *GateScriptRunner {
 	t.Helper()
-	runner := NewGateScriptRunner(t.TempDir(), "/gates", gatePin)
+	runner := NewGateScriptRunner(t.TempDir(), scriptedGates(t), gatePin)
 	runner.run = commands.run
 	runner.now = func() time.Time { return time.UnixMilli(42) }
 	return runner
@@ -83,7 +112,7 @@ func TestRunnerChecksOutTheHeadAndRunsTheCLIWithPinnedRevisions(t *testing.T) {
 		"git fetch --quiet origin " + gateBase + " " + gateHead,
 		"git checkout --quiet --detach --force " + gateHead,
 		"git clean -ffdxq",
-		"python3 /gates/scripts/ci_scope_cli.py --event pull_request --tier push --base " + gateBase + " --head " + gateHead,
+		"/bin/" + gatePin + "/ci-scope check --event pull_request --tier push --base " + gateBase + " --head " + gateHead,
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing command %q in:\n%s", want, joined)
@@ -116,10 +145,8 @@ func TestRunnerRefusesUnpinnedOrModifiedGates(t *testing.T) {
 	if _, err := newScriptedRunner(t, dirty).Run(context.Background(), gateJob()); err == nil || !strings.Contains(err.Error(), "local changes") {
 		t.Fatalf("err = %v, want a dirty checkout error", err)
 	}
-	for _, call := range dirty.calls {
-		if call.dir != "/gates" {
-			t.Fatalf("ran %q outside the gates checkout before verifying it", call.line)
-		}
+	if wrong.judged || dirty.judged {
+		t.Fatal("the gates program was told to go although the gates are not the pinned ones")
 	}
 }
 

@@ -73,12 +73,12 @@ func TestWorkerKeepsARunThroughAnOutageShorterThanTheLease(t *testing.T) {
 
 func TestAJobBehindAnotherRunOfItsRepositorySaysSo(t *testing.T) {
 	entered, release := make(chan struct{}, 2), make(chan struct{})
-	runner := NewGateScriptRunner(t.TempDir(), "/gates", gatePin)
-	runner.run = func(_ context.Context, _, name string, args ...string) ([]byte, error) {
+	runner := NewGateScriptRunner(t.TempDir(), scriptedGates(t), gatePin)
+	runner.run = func(ctx context.Context, _, name string, args ...string) ([]byte, error) {
 		switch {
 		case strings.Join(args, " ") == "rev-parse HEAD":
 			return []byte(gatePin + "\n"), nil
-		case name == "python3":
+		case isGatesProgram(name) && toldToGo(ctx):
 			entered <- struct{}{}
 			<-release
 			return []byte(passingOutput), nil
