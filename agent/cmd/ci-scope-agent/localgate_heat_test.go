@@ -66,7 +66,7 @@ func TestTheStartedAgentUsesTheHeatSettings(t *testing.T) {
 			}
 			defer stop()
 			synctest.Wait()
-			if state, _ := machineTracker.Watch(); state.Decision.Mode != row.mode || state.Decision.Throttle != row.throttle || state.HottestC != 63 {
+			if state, _ := machineTracker.Watch(); state.Decision.Mode != row.mode || state.Decision.Throttle != row.throttle || state.HottestC != 62.3 {
 				t.Errorf("hold %q, stop %q at 62.3 °C: %+v", row.hold, row.stop, state)
 			}
 		})
@@ -116,7 +116,7 @@ func TestTheStartedAgentReportsTheHeatOfAJob(t *testing.T) {
 	defer stop()
 	select {
 	case report := <-server.reports:
-		if !strings.Contains(string(report), `"thermal":{"maxC":63,"maxLevel":"fair"}`) {
+		if !strings.Contains(string(report), `"thermal":{"maxC":62,"maxLevel":"fair"}`) {
 			t.Fatalf("report %s", report)
 		}
 		t.Logf("%s", report)
@@ -195,6 +195,8 @@ func TestAStartingAgentAsksForNoJobBeforeTheTemperatureIsKnown(t *testing.T) {
 					defer close(row.machine.hang)
 				}
 				row.machine.signals = signals
+				// Lets a read that runs at the end finish: the time of a bubble stands still after its test.
+				defer time.Sleep(row.machine.wait)
 				newSource = func() machine.Source { return row.machine }
 				server := &routeServer{}
 				client, err := agent.NewSchedulerServerClient(server, protocol.ServerMachineIdentity{MachineID: "m", BootID: "b", AgentInstanceID: "a", SessionID: "s"},

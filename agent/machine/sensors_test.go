@@ -9,7 +9,6 @@ import (
 	"log"
 	"math"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -35,16 +34,13 @@ func TestTheHottestSensorOfTheChipCounts(t *testing.T) {
 		"nothing but garbage left": {[]Sensor{{"NAND CH0 temp", math.NaN()}}, nil, 0, false},
 	} {
 		got := hottest(row.sensors, row.err)
-		if row.want > 0 && !slices.ContainsFunc(row.sensors, func(s Sensor) bool { return s.Name == got.sensor && s.Celsius == row.want }) {
-			t.Errorf("%s: names %q for %v °C", name, got.sensor, row.want)
-		}
 		if got.celsius != row.want || got.anySensor != row.anySensor || (got.err == nil) != (row.want > 0) {
 			t.Errorf("%s: %+v, want %v", name, got, row.want)
 		}
 	}
-	for celsius, want := range map[float64]int{79.01: 80, 79: 79, 0: 0} {
-		if got := roundUp(celsius); got != want {
-			t.Errorf("%v rounds up to %d, want %d", celsius, got, want)
+	for celsius, want := range map[float64]int{79.01: 79, 79.49: 79, 79.5: 80, 86.1: 86, 79: 79, 0: 0} {
+		if got := wholeDegrees(celsius); got != want {
+			t.Errorf("%v rounds to %d, want %d", celsius, got, want)
 		}
 	}
 }
@@ -58,6 +54,9 @@ type warmSource struct {
 	// hang, when set, holds every read until it is closed.
 	hang  chan struct{}
 	reads int
+	// slept is how long the Mac has slept so far; stateFile, when set, is where the tracker writes.
+	slept     time.Duration
+	stateFile string
 }
 
 func (w *warmSource) Sensors() ([]Sensor, error) {
@@ -97,11 +96,13 @@ func startWarm(t *testing.T, celsius float64, change func(*warmSource)) *warmFix
 	}
 	previous := log.Writer()
 	log.SetOutput(&f.logged)
-	f.Tracker = NewTracker(f.warm, Settings{BatteryMinPercent: 30, Heat: testLimits})
+	f.Tracker = NewTracker(f.warm, Settings{BatteryMinPercent: 30, Heat: testLimits, StateFile: f.warm.stateFile})
 	begin := time.Now()
 	f.clock = func() Moment {
+		f.warm.mu.Lock()
+		defer f.warm.mu.Unlock()
 		awake := time.Hour + time.Since(begin)
-		return Moment{Continuous: awake, Awake: awake}
+		return Moment{Continuous: awake + f.warm.slept, Awake: awake}
 	}
 	f.OnUpdate = func(State) { f.updates++ }
 	ctx, cancel := context.WithCancel(t.Context())
@@ -129,16 +130,22 @@ func (f *warmFixture) to(celsius float64) {
 	f.pass(sensorEvery)
 }
 
+// settle lets the smoothed temperature reach this one.
+func (f *warmFixture) settle(celsius float64) {
+	f.warm.set(celsius)
+	f.pass(2 * time.Minute)
+}
+
 func TestTheTrackerFollowsTheTemperature(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := startWarm(t, 79.01, nil)
 		f.want(t, ModeWork, ReasonNone, "")
 		state, changed := f.Watch()
-		if state.HottestC != 80 {
-			t.Fatalf("hottest %d, want 80", state.HottestC)
+		if state.HottestC != 79.01 {
+			t.Fatalf("hottest %v, want 79.01", state.HottestC)
 		}
 		updates := f.updates
-		f.to(79.5)
+		f.to(79.3)
 		if f.updates != updates || isClosed(changed) {
 			t.Error("the same rounded temperature is told")
 		}
@@ -146,22 +153,24 @@ func TestTheTrackerFollowsTheTemperature(t *testing.T) {
 		if f.updates != updates+1 || isClosed(changed) {
 			t.Error("another temperature must be an update and no change of the decision")
 		}
-		f.to(96)
-		f.want(t, ModeHold, ReasonHeat, "heat: PMU tdie1 96 °C")
+		f.settle(96)
+		f.want(t, ModeHold, ReasonHeat, "heat: started at 95 °C, now 96 °C")
 		_, changed = f.Watch()
-		f.to(106)
-		f.want(t, ModeHold, ReasonHeat, "heat: throttled, PMU tdie1 106 °C")
+		f.warm.set(108)
+		f.pass(14 * time.Second)
+		f.want(t, ModeHold, ReasonHeat, "heat: throttled, started at 105 °C, now 105 °C")
 		if state, _ := f.Watch(); !state.Decision.Throttle || !isClosed(changed) {
 			t.Errorf("the throttle is not told: %+v", state)
 		}
 		f.pass(throttleLimit)
-		f.want(t, ModePaused, ReasonHeat, "heat: PMU tdie1 106 °C")
-		f.to(70)
+		f.want(t, ModePaused, ReasonHeat, "heat: started at 108 °C, now 108 °C")
+		f.warm.set(70)
+		f.pass(6 * time.Second) // now it is below 95 °C
 		f.pass(heatResumeDelay - sensorEvery)
 		f.want(t, ModePaused, ReasonHeat, "")
 		f.pass(sensorEvery)
 		f.want(t, ModeWork, ReasonNone, "")
-		f.wantLog(t, "may work", "hold (heat): heat: PMU tdie1 96 °C", "hold (heat): heat: throttled, PMU tdie1 106 °C", "paused (heat): heat: PMU tdie1 106 °C", "may work")
+		f.wantLog(t, "may work", "hold (heat): heat: started at 95 °C", "hold (heat): heat: throttled, started at 105 °C", "paused (heat): heat: started at 108 °C", "may work")
 	})
 }
 
@@ -209,7 +218,7 @@ func TestSensorsThatHangHoldNothingUp(t *testing.T) {
 		f.pass(time.Hour)
 		f.want(t, ModeWork, ReasonNone, "temperature unavailable")
 		if state, _ := f.Watch(); state.HottestC != 0 {
-			t.Errorf("a hanging read gives %d °C", state.HottestC)
+			t.Errorf("a hanging read gives %v °C", state.HottestC)
 		}
 		f.deliver(inTheBag)
 		f.want(t, ModePaused, ReasonLidClosed, "on battery")
@@ -264,19 +273,20 @@ func TestAMacWithoutChipSensorsSaysSo(t *testing.T) {
 func TestThePeakOfAJobIsTheHighestOfEach(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := startWarm(t, 85, nil)
-		f.to(60)
+		f.settle(60)
 		stop := f.RecordPeak()
-		f.to(70.2)
-		f.to(50)
+		f.settle(70.2)
+		f.to(150) // one sample moves it to 84.7
+		f.settle(50)
 		f.deliver(reading(LidOpen, PowerAC, 90, DisplayNo, ThermalSerious))
 		f.deliver(atHome)
 		f.warm.change(func() { f.warm.err = errNoRead })
 		f.pass(sensorEvery)
-		if got := stop(); got != (Peak{HottestC: 71, Level: ThermalSerious}) {
-			t.Errorf("peak %+v, want 71 and serious", got)
+		if got := stop(); got != (Peak{HottestC: 85, Level: ThermalSerious}) {
+			t.Errorf("peak %+v, want 85 and serious", got)
 		}
-		f.to(90)
-		if got := stop(); got.HottestC != 71 || len(f.peaks) != 0 {
+		f.settle(90)
+		if got := stop(); got.HottestC != 85 || len(f.peaks) != 0 {
 			t.Errorf("after the end: %+v, %d records left", got, len(f.peaks))
 		}
 		if got := f.RecordPeak()(); got != (Peak{HottestC: 90, Level: ThermalNominal}) {
@@ -303,7 +313,7 @@ func TestTheStateFileShowsTheTemperature(t *testing.T) {
 		running.Go(func() { tracker.Run(ctx) })
 		source.in <- atHome
 		synctest.Wait()
-		if state := readState(t, path); state["hottestC"] != 80.0 || state["sensors"] != "ok" {
+		if state := readState(t, path); state["hottestC"] != 79.0 || state["sensors"] != "ok" {
 			t.Errorf("readable: %v", state)
 		}
 		source.change(func() { source.err = errors.New("gone") })
@@ -330,8 +340,8 @@ func TestNothingIsDecidedBeforeTheFirstSensorRead(t *testing.T) {
 		reason  Reason
 		detail  string
 	}{
-		"hot":                {105, nil, nil, ModeHold, ReasonHeat, "heat: throttled, PMU tdie1 105 °C"},
-		"warm":               {95, nil, nil, ModeHold, ReasonHeat, "heat: PMU tdie1 95 °C"},
+		"hot":                {105, nil, nil, ModeHold, ReasonHeat, "heat: throttled, started at 105 °C"},
+		"warm":               {95, nil, nil, ModeHold, ReasonHeat, "heat: started at 95 °C"},
 		"cool":               {60, nil, nil, ModeWork, ReasonNone, "AC power"},
 		"unavailable":        {0, errNoRead, nil, ModeWork, ReasonNone, "temperature unavailable"},
 		"the signals failed": {60, nil, broken, ModePaused, ReasonLidClosed, "refused"},

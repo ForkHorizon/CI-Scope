@@ -5,7 +5,7 @@ import "github.com/forkhorizon/ci-scope/agent/machine"
 
 // LocalGateThermal holds whole numbers only: the server hashes the report's canonical JSON.
 type LocalGateThermal struct {
-	// MaxC is the hottest chip temperature in °C, rounded up; zero, and then not sent, when none was read.
+	// MaxC is the highest smoothed chip temperature in °C, to the nearest degree; zero, and then not sent, when none was read.
 	MaxC     int             `json:"maxC,omitempty"`
 	MaxLevel machine.Thermal `json:"maxLevel"`
 }

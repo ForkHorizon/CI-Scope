@@ -29,8 +29,9 @@ type Source interface {
 type State struct {
 	Signals  Signals
 	Decision Decision
-	// HottestC is the chip temperature in °C, rounded up; 0 when it cannot be read.
-	HottestC int
+	// HottestC is the smoothed chip temperature in °C; 0 when it cannot be read.
+	HottestC float64
+	Heat     HeatState
 	// Since is the last change of mode or reason.
 	Since time.Time
 	// Decided is false until the source has given its first reading or failed; the decision is then a stand-in.
@@ -41,7 +42,7 @@ type State struct {
 
 // Tracker owns the state. Its methods may be called from any goroutine.
 type Tracker struct {
-	// OnUpdate, when set before Run, is called after every change of a signal or the decision.
+	// OnUpdate, when set before Run, is called after every change of a signal, a whole degree or the decision.
 	OnUpdate func(State)
 
 	source   Source
@@ -174,7 +175,7 @@ func (t *Tracker) follow(ctx context.Context) {
 	go run()
 	temperatures := make(chan temperature)
 	if thermometer, ok := t.source.(Thermometer); ok {
-		go followSensors(ctx, thermometer, temperatures)
+		go followSensors(ctx, thermometer, t.clock, temperatures)
 	}
 	stale := time.NewTimer(staleAfter)
 	defer stale.Stop()
@@ -191,7 +192,9 @@ func (t *Tracker) follow(ctx context.Context) {
 			t.heat.sample(read, time.Now())
 			t.awaitHeat = false
 			t.mu.Unlock()
-			t.update(nil, "")
+			if !t.update(nil, "") {
+				t.writeSoon()
+			}
 		case <-stale.C:
 			select {
 			case s := <-readings:
@@ -224,8 +227,9 @@ func (t *Tracker) updateUnknown(problem string) {
 	t.update(&unknown, problem)
 }
 
-// update decides anew, by a new reading or, with nil, by the last one. problem, when set, replaces the detail.
-func (t *Tracker) update(read *Signals, problem string) {
+// update decides anew, by a new reading or, with nil, by the last one. problem, when set, replaces the detail. It says
+// whether anything changed for a reader; the state file is then asked for.
+func (t *Tracker) update(read *Signals, problem string) bool {
 	wake := t.wake()
 	t.mu.Lock()
 	if t.awaitHeat {
@@ -233,7 +237,7 @@ func (t *Tracker) update(read *Signals, problem string) {
 			t.held, t.heldWhy = read, problem
 		}
 		t.mu.Unlock()
-		return
+		return false
 	}
 	if read == nil && t.held != nil {
 		read, problem = t.held, t.heldWhy
@@ -245,7 +249,7 @@ func (t *Tracker) update(read *Signals, problem string) {
 		s = *read
 	} else if problem = t.problem; first {
 		t.mu.Unlock()
-		return
+		return false
 	}
 	// A problem is logged when it begins and, whatever is decided then, when it is over.
 	tell := first || problem != t.problem
@@ -265,6 +269,7 @@ func (t *Tracker) update(read *Signals, problem string) {
 	if turned {
 		state.Since = time.Now()
 	}
+	state.Heat = t.heat.state(decision.Reason, state.Since)
 	t.state = state
 	for peak := range t.peaks {
 		peak.add(state)
@@ -285,11 +290,12 @@ func (t *Tracker) update(read *Signals, problem string) {
 	// The time of a reading alone is no change.
 	same := before.Signals
 	same.At = s.At
-	if !first && same == s && before.Decision == decision && before.HottestC == state.HottestC {
-		return
+	if !first && same == s && before.Decision == decision && before.Heat.Limits.shownDegrees(before.HottestC) == state.Heat.Limits.shownDegrees(state.HottestC) {
+		return false
 	}
 	t.writeSoon()
 	if t.OnUpdate != nil {
 		t.OnUpdate(state)
 	}
+	return true
 }
