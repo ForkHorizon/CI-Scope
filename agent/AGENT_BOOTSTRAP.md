@@ -48,6 +48,16 @@ only for the staging bootstrap seam. Production should source the credential
 from Keychain/OS secret storage and must not persist these values in process
 arguments, logs, or the Agent state directory.
 
+The checks of a pull request run in the gates program of the pinned commit:
+`bin/<CI_SCOPE_GATES_SHA>/ci-scope` in the folder that holds `CI_SCOPE_GATES_ROOT`, so
+`~/.ci-scope/bin/<sha>/ci-scope` beside `~/.ci-scope/gates`. The agent never builds it:
+`ci-scope upgrade` does, run in `~/.ci-scope/gates` at that commit, before the pin moves. When
+it is missing or not executable, the job ends as an environment error, `gates binary for
+<short sha> is missing: run ci-scope upgrade in ~/.ci-scope/gates`, and nothing is started;
+there is no fallback. The program starts before the checkout is made and asks the server
+meanwhile; it touches the checkout only after the line `go` on its input, which it gets
+once the checkout is ready and the ci-gates copy is verified.
+
 Optional timing controls are `CI_SCOPE_HEARTBEAT_INTERVAL_MS` (1 second to 24
 hours) and `CI_SCOPE_HTTP_TIMEOUT_MS` (100 milliseconds to 5 minutes).
 

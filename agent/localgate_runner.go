@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -81,8 +80,10 @@ func stopGroup(pid int) error {
 }
 
 func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	if resolved, err := LookGatePath(name); err == nil {
-		name = resolved
+	if !filepath.IsAbs(name) {
+		if resolved, err := LookGatePath(name); err == nil {
+			name = resolved
+		}
 	}
 	// Every command gets a temporary folder of its own, removed when it ends: tests that never delete their temp
 	// files (a whole SQLite database per test file, once) would otherwise fill the shared temp folder for good.
@@ -91,9 +92,11 @@ func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte,
 		return nil, err
 	}
 	defer removeTree(temp)
+	input := commandInputFrom(ctx)
 	command := exec.CommandContext(ctx, name, args...)
 	command.Dir = dir
-	command.Env = append(gateEnvironment(), "TMPDIR="+temp+"/")
+	command.Stdin = input.stdin
+	command.Env = append(append(gateEnvironment(), "TMPDIR="+temp+"/"), input.environment...)
 	// Its own process group, so cancelling stops the children too (a test runner, a build, a stray sleep).
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	started, ended := stopOnPause(ctx, command, func() error { return stopGroup(command.Process.Pid) })
@@ -109,7 +112,7 @@ func execCommand(ctx context.Context, dir, name string, args ...string) ([]byte,
 	}
 	started()
 	stop := make(chan struct{})
-	overrun := guardDisk(command, stop, dir, temp)
+	overrun := guardDisk(command, stop, input.held, dir, temp)
 	err = command.Wait()
 	close(stop)
 	ended()
@@ -149,12 +152,9 @@ func NewGateScriptRunner(workspaceRoot, gatesRoot, gatesSHA string) *GateScriptR
 }
 
 func (r *GateScriptRunner) Run(ctx context.Context, job LocalGateJob) (LocalGateReport, error) {
-	reportActivity(ctx, "Verifying the pinned ci-gates checkout")
-	r.gatesMu.Lock()
-	err := r.verifyGates(ctx)
-	r.gatesMu.Unlock()
-	if err != nil {
-		return LocalGateReport{}, err
+	// Before anything gets them as arguments.
+	if !validRepository(job.Repository) || !validCommit(job.HeadSHA) || !validCommit(job.BaseSHA) {
+		return LocalGateReport{}, fmt.Errorf("job %s has an invalid repository or commit", job.ID)
 	}
 	stored, _ := r.repoLocks.LoadOrStore(job.Repository, &sync.Mutex{})
 	lock := stored.(*sync.Mutex)
@@ -163,20 +163,18 @@ func (r *GateScriptRunner) Run(ctx context.Context, job LocalGateJob) (LocalGate
 		lock.Lock()
 	}
 	defer lock.Unlock()
-	reportActivity(ctx, "Checking out "+shortSHA(job.HeadSHA)+" of "+job.Repository)
-	dir, err := r.checkout(ctx, job)
+	binary, err := r.gatesBinary()
 	if err != nil {
 		return LocalGateReport{}, err
 	}
-	script := filepath.Join(r.GatesRoot, "scripts", "ci_scope_cli.py")
-	arguments := []string{script, "--event", "pull_request", "--tier", localGateTier,
-		"--base", job.BaseSHA, "--head", job.HeadSHA, "--repository", job.Repository, "--root", dir, "--json"}
-	if job.ConfigVersion > 0 {
-		// Judge the pull request by the config version fixed when it was queued, not by whatever it is now.
-		arguments = append(arguments, "--config-version", strconv.Itoa(job.ConfigVersion))
+	dir := filepath.Join(r.WorkspaceRoot, strings.ReplaceAll(job.Repository, "/", "__"))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return LocalGateReport{}, err
 	}
-	reportActivity(ctx, "Starting the checks")
-	output, runErr := r.run(ctx, dir, "python3", arguments...)
+	output, runErr, err := r.runGates(ctx, job, dir, binary)
+	if err != nil {
+		return LocalGateReport{}, err
+	}
 	report := r.report(output, runErr)
 	r.enrich(ctx, job.Repository, output, &report)
 	return report, nil
@@ -235,18 +233,11 @@ func (r *GateScriptRunner) verifyGates(ctx context.Context) error {
 	return nil
 }
 
-func (r *GateScriptRunner) checkout(ctx context.Context, job LocalGateJob) (string, error) {
-	if !validRepository(job.Repository) || !validCommit(job.HeadSHA) || !validCommit(job.BaseSHA) {
-		return "", fmt.Errorf("job %s has an invalid repository or commit", job.ID)
-	}
-	dir := filepath.Join(r.WorkspaceRoot, strings.ReplaceAll(job.Repository, "/", "__"))
+func (r *GateScriptRunner) checkout(ctx context.Context, job LocalGateJob, dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", err
-		}
 		if out, err := r.run(ctx, dir, "git", "clone", "--no-checkout", "https://github.com/"+job.Repository+".git", "."); err != nil {
 			dropGitDir(dir)
-			return "", &environmentError{"clone failed: " + clip(string(out), 300)}
+			return &environmentError{"clone failed: " + clip(string(out), 300)}
 		}
 	}
 	dropGitLocks(ctx, dir)
@@ -257,13 +248,13 @@ func (r *GateScriptRunner) checkout(ctx context.Context, job LocalGateJob) (stri
 	}
 	for _, step := range steps {
 		if out, err := r.run(ctx, dir, "git", step...); err != nil {
-			return "", &environmentError{fmt.Sprintf("git %s failed: %s", step[0], clip(string(out), 300))}
+			return &environmentError{fmt.Sprintf("git %s failed: %s", step[0], clip(string(out), 300))}
 		}
 	}
 	if err := trimCaches(ctx, r.run, dir); err != nil {
-		return "", &environmentError{"git clean failed: " + err.Error()}
+		return &environmentError{"git clean failed: " + err.Error()}
 	}
-	return dir, nil
+	return nil
 }
 
 // buildCaches are the dependency and build output folders kept between runs of one repository, so a check builds
