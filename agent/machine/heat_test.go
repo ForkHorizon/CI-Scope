@@ -157,27 +157,27 @@ func TestTheLimitsAndTheOtherRulesTogether(t *testing.T) {
 		keepAwake bool
 		detail    string
 	}{
-		"over stop":                  {atHome, 105.5, false, ModeHold, ReasonHeat, throttled, true, "heat: throttled, PMU tdie3 106 °C, the limit is 105 °C; work resumes after 1m0s below 95 °C"},
-		"over stop for long":         {atHome, 105.5, late, ModePaused, ReasonHeat, false, false, "heat: PMU tdie3 106 °C, not below 105 °C after 1m0s of throttling; work resumes after 1m0s below 95 °C"},
-		"over hold":                  {atHome, 95, false, ModeHold, ReasonHeat, false, true, "heat: PMU tdie3 95 °C, the limit is 95 °C"},
-		"over hold for long":         {atHome, 100, late, ModeHold, ReasonHeat, false, true, "heat: PMU tdie3 100 °C"},
-		"at a desk, over hold":       {atDesk, 95, false, ModeHold, ReasonHeat, false, false, "heat: PMU tdie3 95 °C"},
+		"over stop":                  {atHome, 105.5, false, ModeHold, ReasonHeat, throttled, true, "heat: throttled, started at 106 °C, now 106 °C, the limit is 105 °C; work resumes after 1m0s below 95 °C"},
+		"over stop for long":         {atHome, 105.5, late, ModePaused, ReasonHeat, false, false, "heat: started at 106 °C, now 106 °C, not below 105 °C after 1m0s of throttling; work resumes after 1m0s below 95 °C"},
+		"over hold":                  {atHome, 95, false, ModeHold, ReasonHeat, false, true, "heat: started at 95 °C, now 95 °C, the limit is 95 °C"},
+		"over hold for long":         {atHome, 100, late, ModeHold, ReasonHeat, false, true, "heat: started at 100 °C, now 100 °C"},
+		"at a desk, over hold":       {atDesk, 95, false, ModeHold, ReasonHeat, false, false, "heat: started at 95 °C, now 95 °C"},
 		"critical, cool":             {critical, 50, false, ModePaused, ReasonHeat, false, false, "critical"},
 		"critical, over hold":        {critical, 95, false, ModePaused, ReasonHeat, false, false, "critical"},
 		"critical, over stop":        {critical, 106, false, ModePaused, ReasonHeat, false, false, "critical"},
 		"serious, cool":              {serious, 50, false, ModeHold, ReasonHeat, false, true, "serious"},
 		"serious, over hold":         {serious, 95, false, ModeHold, ReasonHeat, false, true, "serious"},
-		"serious, over stop":         {serious, 105, false, ModeHold, ReasonHeat, throttled, true, "throttled, PMU tdie3 105 °C"},
+		"serious, over stop":         {serious, 105, false, ModeHold, ReasonHeat, throttled, true, "throttled, started at 105 °C"},
 		"closed lid, over stop":      {inTheBag, 106, late, ModePaused, ReasonLidClosed, false, false, "the lid is closed"},
 		"low battery, over stop":     {low, 106, false, ModePaused, ReasonBattery, false, false, "20 %"},
-		"low battery, over for long": {low, 106, late, ModePaused, ReasonHeat, false, false, "PMU tdie3 106 °C"},
+		"low battery, over for long": {low, 106, late, ModePaused, ReasonHeat, false, false, "started at 106 °C"},
 		"nothing readable, hot":      {Unknown(), 106, late, ModePaused, ReasonLidClosed, false, false, "cannot be read"},
 		"cool, everything is fine":   {atHome, 94, late, ModeWork, ReasonNone, false, true, "AC power"},
 	} {
 		g := heatGuard{limits: testLimits}
-		g.sample(temperature{celsius: row.celsius, sensor: "PMU tdie3"}, time.Unix(1, 0))
+		g.sample(temperature{celsius: row.celsius}, time.Unix(1, 0))
 		if row.late {
-			g.sample(temperature{celsius: row.celsius, sensor: "PMU tdie3"}, time.Unix(1, 0).Add(throttleLimit))
+			g.sample(temperature{celsius: row.celsius}, time.Unix(1, 0).Add(throttleLimit))
 		}
 		plain := Decide(row.signals, 30, false)
 		d := g.apply(plain)

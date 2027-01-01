@@ -58,8 +58,9 @@ with an external display), enough battery, not too hot. The battery setting is
 the signals as they change. The signals need a macOS build with cgo; any other
 build never takes a job.
 
-Every 5 s the agent also reads the chip temperature (the hottest `PMU tdie*` sensor;
-`hottestC` in the state file); after its start it takes no job before the first read has
+Every 2 s the agent also reads the chip temperature: the hottest `PMU tdie*` sensor,
+smoothed over 10 s (`smoothedC` in the state file; `rawHottestC` is the sensor itself). This
+one value decides, is shown by the app and gives the maximum of a job. After its start it takes no job before the first read has
 answered or failed, at most 4 s. From `CI_SCOPE_HEAT_HOLD_C` (default 95) it takes no
 new job; what runs finishes all its checks. From `CI_SCOPE_HEAT_STOP_C` (default 105) it
 also moves every process of its jobs into the background band of macOS (efficiency cores
@@ -69,7 +70,7 @@ reported as failed when heat was the last reason a Mac gave it back. A release b
 that fails is always reported. If the chip stays at that limit for another 60 s, the
 jobs are stopped and given back.
 
-One reading at the stop limit is enough for the throttle, which stays until the end of
+One smoothed value at the stop limit is enough for the throttle, which stays until the end of
 the heat: 60 s in a row below the hold limit. Stops for heat have no limit: on a Mac
 that is always too hot a job is given back each time and never reported. `job ... was
 throttled for N s` in the agent's log names the jobs. A child inherits the band, so at

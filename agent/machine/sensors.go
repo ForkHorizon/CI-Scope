@@ -2,7 +2,6 @@
 package machine
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 )
 
 const (
-	sensorEvery = 5 * time.Second
 	// A read takes about 60 ms. One that takes longer than this counts as failed.
 	sensorReadLimit = 4 * time.Second
 	// dieSensor begins the name of the sensors on the chip itself, whose maximum counts.
@@ -37,8 +35,9 @@ type Thermometer interface {
 // temperature is the hottest value of one read, or why there is none.
 type temperature struct {
 	celsius float64
-	// sensor is the name of the hottest one.
-	sensor string
+	// at and moment are when the read began.
+	at     time.Time
+	moment Moment
 	// anySensor: there is no sensor on the chip, so every sensor counts.
 	anySensor bool
 	err       error
@@ -62,7 +61,7 @@ func hottest(sensors []Sensor, err error) temperature {
 	for _, s := range sensors {
 		if (t.anySensor || strings.HasPrefix(s.Name, dieSensor)) && s.Celsius > 0 && s.Celsius <= highestReal {
 			if s.Celsius > t.celsius {
-				t.celsius, t.sensor = s.Celsius, cmp.Or(s.Name, "a sensor without a name")
+				t.celsius = s.Celsius
 			}
 		}
 	}
@@ -74,7 +73,7 @@ func hottest(sensors []Sensor, err error) temperature {
 
 // followSensors sends a temperature every sensorEvery until ctx ends, also when a read hangs. A read that hangs is never
 // joined by a second one, and what it gives in the end is dropped.
-func followSensors(ctx context.Context, thermometer Thermometer, out chan<- temperature) {
+func followSensors(ctx context.Context, thermometer Thermometer, clock func() Moment, out chan<- temperature) {
 	ticker := time.NewTicker(sensorEvery)
 	defer ticker.Stop()
 	answer, late := make(chan temperature, 1), false
@@ -88,7 +87,12 @@ func followSensors(ctx context.Context, thermometer Thermometer, out chan<- temp
 		}
 		got := temperature{err: errors.New("an earlier read still hangs")}
 		if !late {
-			go func() { answer <- hottest(thermometer.Sensors()) }()
+			at, moment := time.Now(), clock()
+			go func() {
+				t := hottest(thermometer.Sensors())
+				t.at, t.moment = at, moment
+				answer <- t
+			}()
 			got, late = await(ctx, answer)
 		}
 		select {
@@ -119,17 +123,25 @@ func await(ctx context.Context, answer <-chan temperature) (got temperature, lat
 
 // heat is what the tracker keeps of the temperatures.
 type heat struct {
-	guard heatGuard
-	// hottestC is the last temperature, rounded up; 0 when it could not be read.
-	hottestC int
+	guard  heatGuard
+	smooth smoother
+	// hottestC is the smoothed temperature; 0 when the last read failed. rawC and sampledAt belong to it.
+	hottestC  float64
+	rawC      float64
+	sampledAt time.Time
 	// note goes into the detail of the decision.
 	note string
 	lost bool
 }
 
 func (h *heat) sample(t temperature, now time.Time) {
+	h.rawC, h.sampledAt = 0, time.Time{}
+	if t.err == nil {
+		h.rawC, h.sampledAt = t.celsius, t.at
+		t.celsius = h.smooth.take(t)
+	}
 	h.guard.sample(t, now)
-	h.hottestC, h.note = roundUp(t.celsius), ""
+	h.hottestC, h.note = t.celsius, ""
 	if t.err != nil {
 		h.note = "; " + noTemperature
 	} else if t.anySensor {
@@ -140,21 +152,33 @@ func (h *heat) sample(t temperature, now time.Time) {
 		if lost {
 			log.Printf("agent: %s, the system thermal level alone protects from heat: %v", noTemperature, t.err)
 		} else {
-			log.Printf("agent: the temperature is read again: %d °C", h.hottestC)
+			log.Printf("agent: the temperature is read again: %d °C", h.guard.limits.shownDegrees(h.hottestC))
 		}
 	}
 }
 
+// state is for a decision with this reason, made at since.
+func (h *heat) state(reason Reason, since time.Time) HeatState {
+	s := HeatState{RawC: h.rawC, SampledAt: h.sampledAt, Limits: h.guard.limits}
+	if reason == ReasonHeat {
+		s.Since = since
+		if h.guard.mode != "" {
+			s.Since, s.StartedC = h.guard.since, h.guard.startedC
+		}
+	}
+	return s
+}
+
 // Peak is the most heat seen over a time.
 type Peak struct {
-	// HottestC is in °C, rounded up; 0 when no temperature could be read.
+	// HottestC is the highest smoothed temperature in °C, as a shown whole degree; 0 when no temperature could be read.
 	HottestC int
 	// Level is ThermalUnknown when no level could be read.
 	Level Thermal
 }
 
 func (p *Peak) add(s State) {
-	p.HottestC = max(p.HottestC, s.HottestC)
+	p.HottestC = max(p.HottestC, s.Heat.Limits.shownDegrees(s.HottestC))
 	if thermalRank(s.Signals.Thermal) > thermalRank(p.Level) {
 		p.Level = s.Signals.Thermal
 	}

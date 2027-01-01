@@ -17,6 +17,7 @@
 		7A0C5D1E2F30415263748E02 /* GateJobPauseXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0C5D1E2F30415263748E01 /* GateJobPauseXCTest.swift */; };
 		7A0C5D1E2F30415263748D02 /* MachineStatusXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0C5D1E2F30415263748D01 /* MachineStatusXCTest.swift */; };
 		7A0C5D1E2F30415263748C02 /* MachineStateXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0C5D1E2F30415263748C01 /* MachineStateXCTest.swift */; };
+		7A0C5D1E2F30415263749002 /* MachineTemperatureXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0C5D1E2F30415263749001 /* MachineTemperatureXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B08 /* ProjectProtectionXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B07 /* ProjectProtectionXCTest.swift */; };
 		A1B2C3D4E5F60718293A4B12 /* ProjectApprovalXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */; };
 		D1A1D0C2B3F44E5A8C7D6E01 /* ShellClientOutputXCTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A1D0C2B3F44E5A8C7D6E02 /* ShellClientOutputXCTest.swift */; };
@@ -44,6 +45,7 @@
 		7A0C5D1E2F30415263748E01 /* GateJobPauseXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GateJobPauseXCTest.swift; sourceTree = "<group>"; };
 		7A0C5D1E2F30415263748D01 /* MachineStatusXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineStatusXCTest.swift; sourceTree = "<group>"; };
 		7A0C5D1E2F30415263748C01 /* MachineStateXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineStateXCTest.swift; sourceTree = "<group>"; };
+		7A0C5D1E2F30415263749001 /* MachineTemperatureXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineTemperatureXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B07 /* ProjectProtectionXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectProtectionXCTest.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B11 /* ProjectApprovalXCTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectApprovalXCTest.swift; sourceTree = "<group>"; };
 		B4D581C73F9E4F3DA20E1B6C /* CI ScopeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "CI ScopeTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -87,6 +89,7 @@
 				7A0C5D1E2F30415263748E01 /* GateJobPauseXCTest.swift */,
 				7A0C5D1E2F30415263748D01 /* MachineStatusXCTest.swift */,
 				7A0C5D1E2F30415263748C01 /* MachineStateXCTest.swift */,
+				7A0C5D1E2F30415263749001 /* MachineTemperatureXCTest.swift */,
 				A1B2C3D4E5F60718293A4B31 /* TestEditRequestXCTest.swift */,
 				A1B2C3D4E5F60718293A4B03 /* GitHooksInstallerXCTest.swift */,
 				A1B2C3D4E5F60718293A4B01 /* ProjectConfigXCTest.swift */,
@@ -226,6 +229,7 @@
 				7A0C5D1E2F30415263748E02 /* GateJobPauseXCTest.swift in Sources */,
 				7A0C5D1E2F30415263748D02 /* MachineStatusXCTest.swift in Sources */,
 				7A0C5D1E2F30415263748C02 /* MachineStateXCTest.swift in Sources */,
+				7A0C5D1E2F30415263749002 /* MachineTemperatureXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B32 /* TestEditRequestXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B04 /* GitHooksInstallerXCTest.swift in Sources */,
 				A1B2C3D4E5F60718293A4B02 /* ProjectConfigXCTest.swift in Sources */,

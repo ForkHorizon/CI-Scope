@@ -123,20 +123,20 @@ func TestAHotMacHoldsThenStopsAndResumes(t *testing.T) {
 		if calls := step(60, time.Minute); count(calls, "claim") < 2 || len(runner.jobs()) != 1 {
 			t.Fatalf("cool: %q, jobs %q", calls, runner.jobs())
 		}
-		step(95, 5*time.Second)
+		step(99, 30*time.Second)
 		server.mu.Lock()
 		server.jobs = []string{"two"}
 		server.mu.Unlock()
 		if calls := step(100, 5*time.Minute); count(calls, "claim") != 0 || count(calls, "heartbeat one") == 0 || runner.count() != 0 {
 			t.Fatalf("hold: %q, %d stopped; want no claim and a running job", calls, runner.count())
 		}
-		if calls := step(105, time.Minute); len(calls) == 0 || count(calls, "release one heat") != 0 || runner.count() != 0 {
+		if calls := step(110, time.Minute); len(calls) == 0 || count(calls, "release one heat") != 0 || runner.count() != 0 {
 			t.Fatalf("throttled: %q, %d stopped; want a running job", calls, runner.count())
 		}
-		if calls := step(105, 5*time.Second); count(calls, "release one heat") != 1 || runner.count() != 1 {
+		if calls := step(110, 10*time.Second); count(calls, "release one heat") != 1 || runner.count() != 1 {
 			t.Fatalf("stop: %q, %d stopped", calls, runner.count())
 		}
-		// The reader is asked 4 s after the change: the delay runs from there.
+		// The smoothed temperature needs 5 s to fall below 95 °C: the delay runs from there.
 		if calls := step(70, 55*time.Second); count(calls, "claim") != 0 {
 			t.Fatalf("before the delay is over: %q", calls)
 		}

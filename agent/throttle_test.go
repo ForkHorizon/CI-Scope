@@ -182,7 +182,13 @@ func hotTest(t *testing.T, jobs []string, body func(f *hotFixture)) {
 	})
 }
 
-// at sets the temperature, lets the time go by and gives the calls that were made.
+// A sensor at tooHot for tooHotIn brings the smoothed temperature from 80 °C over the limit of 105 °C with its third read.
+const (
+	tooHot   = 150
+	tooHotIn = 7 * time.Second
+)
+
+// at sets the temperature of the sensor, lets the time go by and gives the calls that were made.
 func (f *hotFixture) at(celsius float64, d time.Duration) []string {
 	f.source.set(celsius)
 	time.Sleep(d)
@@ -203,7 +209,7 @@ func (f *hotFixture) wantBand(when, pids string) {
 
 func TestTheRunningJobFinishesAllItsChecksAbove95AndTheTwoOtherRepositoriesWait(t *testing.T) {
 	hotTest(t, []string{"repo1", "repo2", "repo3"}, func(f *hotFixture) {
-		if calls := f.at(95, 10*time.Minute); count(calls, "complete repo1 passed") != 1 || count(calls, "claim") != 1 {
+		if calls := f.at(97, 10*time.Minute); count(calls, "complete repo1 passed") != 1 || count(calls, "claim") != 1 {
 			f.Errorf("above the limit: %q", calls)
 		}
 		if got := f.runner.done(); got != "repo1-1 repo1-2 repo1-3 repo1-4" {
@@ -225,7 +231,7 @@ func TestATooHotMacThrottlesTheWholeTreeOfTheJobAndNothingElse(t *testing.T) {
 	hotTest(t, []string{"one", "two"}, func(f *hotFixture) {
 		f.band.refused[101] = true
 		f.wantBand("at 80 °C", "")
-		f.at(106, 5*time.Second)
+		f.at(tooHot, tooHotIn)
 		f.wantBand("at 106 °C, one process refused", "100 102")
 		f.band.change(func() { f.band.refused = map[int]bool{} })
 		f.band.add(process{pid: 103, parent: 102, group: 103, session: 102, started: 13}, process{pid: 201, parent: 200, group: 200, session: ownSession(), started: 21})
@@ -248,7 +254,7 @@ func TestATooHotMacThrottlesTheWholeTreeOfTheJobAndNothingElse(t *testing.T) {
 			f.Errorf("before 60 s are over: %q, %d moves", calls, f.band.sets-sets)
 		}
 		f.wantBand("before 60 s are over", "100 101 102")
-		f.at(94, 5*time.Second)
+		f.at(94, 30*time.Second)
 		f.wantBand("after 60 s below 95 °C", "")
 		if calls := f.at(94, 3*time.Minute); count(calls, "complete one passed") != 1 || count(calls, "claim") == 0 {
 			f.Errorf("cool again: %q", calls)
@@ -256,7 +262,7 @@ func TestATooHotMacThrottlesTheWholeTreeOfTheJobAndNothingElse(t *testing.T) {
 		if got := f.band.pids(f.band.touched); got != "100 101 102" {
 			f.Errorf("touched %s", got)
 		}
-		if n := strings.Count(f.logged.String(), "job one was throttled for 75 s"); n != 1 {
+		if n := strings.Count(f.logged.String(), "job one was throttled for 100 s"); n != 1 {
 			f.Errorf("%d lines on the throttled time:\n%s", n, f.logged.String())
 		}
 	})
@@ -264,7 +270,8 @@ func TestATooHotMacThrottlesTheWholeTreeOfTheJobAndNothingElse(t *testing.T) {
 
 func TestAMinuteOfThrottlingWithoutEffectStopsTheJobs(t *testing.T) {
 	hotTest(t, []string{"one"}, func(f *hotFixture) {
-		if calls := f.at(106, 60*time.Second); count(calls, "release one heat") != 0 {
+		f.at(tooHot, tooHotIn)
+		if calls := f.at(106, 56*time.Second); count(calls, "release one heat") != 0 {
 			f.Errorf("too early: %q", calls)
 		}
 		f.wantBand("throttled", "100 101 102")
@@ -288,7 +295,7 @@ func TestNothingStaysThrottledAfterTheJobOrTheAgent(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			hotTest(t, []string{"one"}, func(f *hotFixture) {
-				f.at(106, 5*time.Second)
+				f.at(tooHot, tooHotIn)
 				f.wantBand("throttled", "100 101 102")
 				// The gate itself is gone at the end; a child of it lives on.
 				f.band.change(func() {
@@ -307,7 +314,7 @@ func TestNothingStaysThrottledAfterTheJobOrTheAgent(t *testing.T) {
 
 func TestTheLiftFindsWhatWasBornAfterTheLastLook(t *testing.T) {
 	hotTest(t, []string{"one"}, func(f *hotFixture) {
-		f.at(106, 5*time.Second)
+		f.at(tooHot, tooHotIn)
 		f.wantBand("throttled", "100 101 102")
 		own := ownSession()
 		f.band.change(func() {
@@ -339,12 +346,12 @@ func TestTheLiftFindsWhatWasBornAfterTheLastLook(t *testing.T) {
 func TestACallThatIsLostInAnExecIsMadeAgain(t *testing.T) {
 	hotTest(t, []string{"one"}, func(f *hotFixture) {
 		f.band.change(func() { f.band.execs = map[int]bool{100: true, 102: true} })
-		f.at(106, 5*time.Second)
+		f.at(tooHot, tooHotIn)
 		f.wantBand("throttled", "100 101 102")
 		f.band.change(func() { f.band.execs = map[int]bool{100: false, 102: false} })
-		f.at(94, 65*time.Second)
+		f.at(94, 95*time.Second)
 		f.wantBand("cool again", "")
-		f.at(106, 5*time.Second)
+		f.at(tooHot, tooHotIn)
 		f.wantBand("too hot again", "100 101 102")
 	})
 }
@@ -352,14 +359,14 @@ func TestACallThatIsLostInAnExecIsMadeAgain(t *testing.T) {
 func TestTheThrottleLeavesAProcessThatIsOlderThanTheJob(t *testing.T) {
 	hotTest(t, []string{"one"}, func(f *hotFixture) {
 		f.band.add(process{pid: 70, parent: 1, group: gatePID, session: ownSession(), started: 7})
-		f.at(106, 5*time.Second)
+		f.at(tooHot, tooHotIn)
 		f.wantBand("throttled", "100 101 102")
 	})
 }
 
 func TestALiftThatNeverComesToAnEndIsBoundedAndLogged(t *testing.T) {
 	hotTest(t, []string{"one"}, func(f *hotFixture) {
-		f.at(106, 5*time.Second)
+		f.at(tooHot, tooHotIn)
 		f.band.change(func() {
 			next := 1000
 			f.band.forks = func(int) {
@@ -384,7 +391,7 @@ func TestTheEndOfACommandWaitsForTheLift(t *testing.T) {
 		command := &exec.Cmd{Process: &os.Process{Pid: gatePID}}
 		started, ended := stopOnPause(job.ctx, command, nil)
 		started()
-		f.at(106, 10*time.Second)
+		f.at(tooHot, 10*time.Second)
 		f.wantBand("throttled", "100 101 102")
 		ended()
 		f.wantBand("when the command has ended", "")
@@ -399,9 +406,9 @@ func TestAFailureUnderTheThrottleIsGivenBackAndNotReported(t *testing.T) {
 		end, without string
 		logged       string
 	}{
-		"throttled, failed":             {106, 100, broken, "release one heat", "complete", "job one failed while throttled for 115 s: given back, not reported"},
-		"throttled for a while, failed": {106, 80, broken, "release one heat", "complete", "job one failed while throttled for"},
-		"throttled, passed":             {106, 100, nil, "complete one passed", "release", "job one was throttled for"},
+		"throttled, failed":             {tooHot, 100, broken, "release one heat", "complete", "job one failed while throttled for 114 s: given back, not reported"},
+		"throttled for a while, failed": {tooHot, 80, broken, "release one heat", "complete", "job one failed while throttled for"},
+		"throttled, passed":             {tooHot, 100, nil, "complete one passed", "release", "job one was throttled for"},
 		"only held, failed":             {100, 100, broken, "complete one failed", "release", ""},
 		"cool, failed":                  {80, 80, broken, "complete one failed", "release", ""},
 	} {
@@ -454,12 +461,12 @@ func TestAJobThatHeatGaveBackBeforeIsReportedWhenItFailsUnderTheThrottleAgain(t 
 				worker.Pause = f.pauser
 				ended := make(chan error, 1)
 				go func() { _, err := worker.RunOnce(f.Context()); ended <- err }()
-				f.at(106, 10*time.Second)
+				f.at(tooHot, 10*time.Second)
 				f.at(100, 3*time.Minute)
 				server.mu.Lock()
 				calls := slices.Clone(server.calls)
 				server.mu.Unlock()
-				line, completes, releases := "job one failed while throttled for 116 s: given back, not reported", 0, 1
+				line, completes, releases := "job one failed while throttled for 115 s: given back, not reported", 0, 1
 				if reported {
 					line, completes, releases = "job one failed while throttled again: reported", 1, 0
 				}
@@ -506,7 +513,7 @@ func TestAThrottledReleaseBuildThatFailsIsReportedAndLogged(t *testing.T) {
 func TestAnUnreadableProcessTableIsSurvived(t *testing.T) {
 	hotTest(t, []string{"one"}, func(f *hotFixture) {
 		f.band.change(func() { f.band.err = errors.New("no table") })
-		f.at(106, 5*time.Second)
+		f.at(tooHot, tooHotIn)
 		f.wantBand("without a table", "")
 		f.band.change(func() { f.band.err = nil })
 		f.at(100, time.Second)
