@@ -26,7 +26,7 @@ func gitIn(t *testing.T, dir string, arguments ...string) string {
 	return strings.TrimSpace(string(output))
 }
 
-// reuseFixture is a real runner on a local bare repository, with a shell script in the place of python3.
+// reuseFixture is a real runner on a local bare repository, with a shell script in the place of the gates program.
 type reuseFixture struct {
 	runner   *GateScriptRunner
 	job      LocalGateJob
@@ -54,6 +54,7 @@ func newReuseFixture(t *testing.T) *reuseFixture {
 	f := &reuseFixture{mark: filepath.Join(home, "started")}
 	// The first run leaves a mess and hangs, the next one passes only on a clean checkout.
 	script := `#!/bin/sh
+read -r line && [ "$line" = go ] || exit 2
 if [ ! -e "$HOME/started" ]; then
   echo broken > main.txt; echo left > leftover.txt; touch .git/index.lock .git/HEAD.lock
   touch "$HOME/started"
@@ -62,15 +63,16 @@ fi
 [ "$(cat main.txt)" = clean ] && [ ! -e leftover.txt ] || { echo "CI Scope: FAILED"; echo '{"results":[{"id":"x","status":"failed"}]}'; exit 1; }
 echo "CI Scope: PASSED"; echo '{"results":[{"id":"x","status":"passed"}]}'
 `
-	bin := filepath.Join(home, ".local", "bin")
+	pin := gitIn(t, gates, "rev-parse", "HEAD")
+	bin := filepath.Join(filepath.Dir(gates), "bin", pin)
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "ci-scope"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	workspace := t.TempDir()
-	f.runner = NewGateScriptRunner(workspace, gates, gitIn(t, gates, "rev-parse", "HEAD"))
+	f.runner = NewGateScriptRunner(workspace, gates, pin)
 	f.runner.run = func(ctx context.Context, dir, name string, arguments ...string) ([]byte, error) {
 		if name == "git" && arguments[0] == "clone" {
 			if f.cloneErr != nil {

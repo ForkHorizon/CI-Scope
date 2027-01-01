@@ -88,10 +88,18 @@ func directoryUsage(dir string) (int64, string, int64) {
 }
 
 // guardDisk watches dirs while command runs and kills its process group on an overrun. It returns the reason (or "")
-// once stop is closed.
-func guardDisk(command *exec.Cmd, stop <-chan struct{}, dirs ...string) <-chan string {
+// once stop is closed. It begins when held is closed; nil means at once.
+func guardDisk(command *exec.Cmd, stop, held <-chan struct{}, dirs ...string) <-chan string {
 	result := make(chan string, 1)
 	go func() {
+		if held != nil {
+			select {
+			case <-stop:
+				result <- ""
+				return
+			case <-held:
+			}
+		}
 		ticker := time.NewTicker(diskGuardInterval)
 		defer ticker.Stop()
 		for {

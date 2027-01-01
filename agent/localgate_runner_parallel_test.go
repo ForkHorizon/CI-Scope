@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -13,9 +14,12 @@ func TestRunnerKeepsParallelJobsOffSharedCheckouts(t *testing.T) {
 	var mu sync.Mutex
 	active := map[string]int{}
 	overlaps := []string{}
-	runner := NewGateScriptRunner(t.TempDir(), "/gates", gatePin)
+	runner := NewGateScriptRunner(t.TempDir(), scriptedGates(t), gatePin)
 	runner.now = func() time.Time { return time.UnixMilli(42) }
-	runner.run = func(_ context.Context, dir, name string, args ...string) ([]byte, error) {
+	runner.run = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		if isGatesProgram(name) && !toldToGo(ctx) { // until then it does not use the checkout
+			return nil, errors.New("exit status 2")
+		}
 		mu.Lock()
 		active[dir]++
 		if active[dir] > 1 {
@@ -29,7 +33,7 @@ func TestRunnerKeepsParallelJobsOffSharedCheckouts(t *testing.T) {
 		switch line := name + " " + strings.Join(args, " "); {
 		case line == "git rev-parse HEAD":
 			return []byte(gatePin + "\n"), nil
-		case name == "python3":
+		case isGatesProgram(name):
 			return []byte(passingOutput), nil
 		}
 		return nil, nil
