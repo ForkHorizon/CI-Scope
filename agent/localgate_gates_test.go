@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -372,5 +373,41 @@ func TestACommandWithAFullPathIsNotLookedUp(t *testing.T) {
 	}
 	if output, err := execCommand(t.Context(), home, pinned); err != nil || string(output) != "pinned\n" {
 		t.Errorf("%q, %v", output, err)
+	}
+}
+
+func TestNotesAfterTheResultsDoNotHideThem(t *testing.T) {
+	const notes = `echo "CI Scope: output not saved: open /x: permission denied" >&2; echo "CI Scope: test total not saved: no space" >&2; `
+	passed := `echo "CI Scope: PASSED — 1 of 1"; echo '{"configVersion":4,"results":[{"id":"x","status":"passed"}]}'; `
+	failed := `echo "CI Scope: FAILED — x"; echo '{"configVersion":4,"results":[{"id":"x","status":"failed","detail":"raw","unstructured":true,"excerpt":"ValueError: bad config value"}]}'; `
+	check := func(status, detail string) []LocalGateCheck {
+		return []LocalGateCheck{{ID: "x", Status: status, Required: true, Detail: detail}}
+	}
+	for name, test := range map[string]struct {
+		script string
+		want   LocalGateReport
+	}{
+		"passed": {passed + notes + "exit 0", LocalGateReport{Status: "passed", Summary: "CI Scope: PASSED — 1 of 1", Checks: check("passed", ""), ConfigVersion: 4}},
+		// The detail is the model's: it found the results too.
+		"failed": {failed + notes + "exit 1", LocalGateReport{Status: "failed", Summary: "CI Scope: FAILED — x", Checks: check("failed", "explained"), ConfigVersion: 4}},
+		"no results": {`echo "CI Scope: FAILED — no config"; ` + notes + "exit 2",
+			LocalGateReport{Status: "failed", Summary: "CI Scope: FAILED — no config", Checks: []LocalGateCheck{}}},
+		"JSON of somebody else before the verdict": {`echo output; echo '{"results":[{"id":"x","status":"passed"}]}'; echo "CI Scope: FAILED — a test not saved: y"; exit 0`,
+			LocalGateReport{Status: "failed", Summary: "CI Scope: FAILED — CI Scope: FAILED — a test not saved: y", Checks: []LocalGateCheck{}}},
+		"results and then a crash": {passed + `echo "fatal error: out of memory" >&2; exit 0`,
+			LocalGateReport{Status: "failed", Summary: "CI Scope: PASSED — 1 of 1", Checks: []LocalGateCheck{}}},
+		"results without a verdict": {`echo '{"results":[{"id":"x","status":"passed"}]}'; ` + notes + "exit 0",
+			LocalGateReport{Status: "failed", Summary: "CI Scope: FAILED — CI Scope: test total not saved: no space", Checks: []LocalGateCheck{}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newGatesProgram(t)
+			f.write("judge.sh", test.script)
+			f.runner.now = func() time.Time { return time.UnixMilli(42) }
+			f.runner.Enrich = &Enricher{Local: answer(`{"cause":"explained"}`, nil)}
+			test.want.CompletedAt = 42
+			if report, err := f.run(t.Context()); err != nil || !reflect.DeepEqual(report, test.want) {
+				t.Errorf("report %+v, err %v\nwant   %+v", report, err, test.want)
+			}
+		})
 	}
 }

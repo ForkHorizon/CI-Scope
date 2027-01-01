@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -119,4 +121,23 @@ func gatesEnvironment() []string {
 		environment = append(environment, "CI_SCOPE_STATE_ROOT="+root)
 	}
 	return environment
+}
+
+// notSaved is what the gates program may write to stderr after its results: a local file of its own it could not write.
+// The verdict line does not fit it: a dash follows its state.
+var notSaved = regexp.MustCompile(`^CI Scope: [a-z ]+ not saved: `)
+
+// resultsLine gives the line of output with the JSON of the results: the last one, apart from notSaved lines. Nothing
+// else is skipped. A program that ends early leaves another last line, and any JSON above that is not its results but,
+// say, output of the project. It is nil when that line is the first one, where the verdict stands.
+func resultsLine(output []byte) []byte {
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	last := len(lines) - 1
+	for last > 0 && notSaved.MatchString(lines[last]) {
+		last--
+	}
+	if last == 0 {
+		return nil
+	}
+	return []byte(lines[last])
 }

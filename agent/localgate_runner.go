@@ -183,7 +183,6 @@ func (r *GateScriptRunner) Run(ctx context.Context, job LocalGateJob) (LocalGate
 // enrich replaces the detail of checks the rules could not read with a model's grounded one. The raw excerpt is used
 // here only and never put into the report.
 func (r *GateScriptRunner) enrich(ctx context.Context, repository string, output []byte, report *LocalGateReport) {
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	var parsed struct {
 		Results []struct {
 			ID           string `json:"id"`
@@ -191,7 +190,7 @@ func (r *GateScriptRunner) enrich(ctx context.Context, repository string, output
 			Excerpt      string `json:"excerpt"`
 		} `json:"results"`
 	}
-	if r.Enrich == nil || json.Unmarshal([]byte(lines[len(lines)-1]), &parsed) != nil {
+	if r.Enrich == nil || json.Unmarshal(resultsLine(output), &parsed) != nil {
 		return
 	}
 	for _, item := range parsed.Results {
@@ -275,7 +274,7 @@ func cleanArguments(job LocalGateJob) []string {
 	return arguments
 }
 
-// report turns the CLI output (one verdict line, then a JSON line) into a server report.
+// report turns the CLI output (one verdict line, then a JSON line, see resultsLine) into a server report.
 func (r *GateScriptRunner) report(output []byte, runErr error) LocalGateReport {
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	summary := clip(lines[0], localGateMaxSummary)
@@ -294,7 +293,7 @@ func (r *GateScriptRunner) report(output []byte, runErr error) LocalGateReport {
 			Unstructured bool `json:"unstructured"`
 		} `json:"results"`
 	}
-	if len(lines) < 2 || json.Unmarshal([]byte(lines[len(lines)-1]), &parsed) != nil || len(parsed.Results) == 0 {
+	if json.Unmarshal(resultsLine(output), &parsed) != nil || len(parsed.Results) == 0 {
 		if runErr != nil && summary == "" {
 			report.Summary = "CI Scope: FAILED — " + clip(runErr.Error(), 300)
 		}
